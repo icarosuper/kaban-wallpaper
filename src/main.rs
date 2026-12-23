@@ -1,4 +1,5 @@
 mod autostart;
+mod completions;
 mod control;
 mod convert;
 mod format;
@@ -53,7 +54,7 @@ enum Cmd {
     /// Remove the wallpapers started by this program
     Stop {
         /// Only the one on this monitor (repeatable) [default: all]
-        #[arg(short, long = "output")]
+        #[arg(short, long = "output", add = completions::busy_monitors())]
         outputs: Vec<String>,
     },
     /// Show what is being displayed and where
@@ -73,6 +74,7 @@ enum Cmd {
     /// Show the details of a wallpaper
     Info {
         /// Name in the library or path to an .asciiw file
+        #[arg(add = completions::wallpapers())]
         wallpaper: String,
     },
     /// List the monitors, with the names used by --output
@@ -80,6 +82,7 @@ enum Cmd {
     /// Save one frame of a wallpaper as an image
     Snapshot {
         /// Name in the library or path to an .asciiw file
+        #[arg(add = completions::wallpapers())]
         wallpaper: String,
         /// Output image, e.g. frame.png
         image: PathBuf,
@@ -90,6 +93,9 @@ enum Cmd {
         #[arg(long, default_value = "1920x1080")]
         size: String,
     },
+    /// Print the script that turns on Tab completion in a shell
+    #[command(after_help = "Examples:\n  kaban completions fish > ~/.config/fish/completions/kaban.fish\n  kaban completions bash >> ~/.bashrc\n  kaban completions zsh >> ~/.zshrc    # after compinit")]
+    Completions { shell: completions::Shell },
 }
 
 #[derive(Subcommand)]
@@ -110,9 +116,10 @@ enum Autostart {
 #[derive(clap::Args)]
 struct Target {
     /// Name in the library or path to an .asciiw file
+    #[arg(add = completions::wallpapers())]
     wallpaper: String,
     /// Monitor, e.g. DP-3 (repeatable; see `monitors`) [default: all]
-    #[arg(short, long = "output")]
+    #[arg(short, long = "output", add = completions::monitors())]
     outputs: Vec<String>,
 }
 
@@ -268,6 +275,7 @@ fn run(command: Cmd) -> Result<Value> {
             snapshot(&resolve(&wallpaper)?, &image, frame, &size)?;
             json!({"image": image})
         }
+        Cmd::Completions { shell } => json!(completions::script(shell)),
     })
 }
 
@@ -292,6 +300,7 @@ fn plain(v: &Value) -> String {
 }
 
 fn main() -> std::process::ExitCode {
+    completions::answer::<Cli>();
     let cli = Cli::parse();
     match run(cli.command) {
         Ok(Value::Null) => {}

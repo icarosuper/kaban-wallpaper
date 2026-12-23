@@ -37,6 +37,7 @@ builds with musl (static binary) and publishes. `scripts/package.sh` builds the 
 | `src/control.rs` | Background: `start`, `stop`, `status` |
 | `src/memory.rs` | What `start` and `stop` left on each monitor, for `restore` |
 | `src/autostart.rs` | `autostart`: systemd service or XDG autostart |
+| `src/completions.rs` | Tab completion: what to suggest and the script for each shell |
 | `src/image.rs` | Images for `compare` and `snapshot` |
 | `src/guide.md` | Text of `kaban guide` |
 

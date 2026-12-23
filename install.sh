@@ -45,6 +45,16 @@ main() {
 	mv -f "$DEST/.kaban.new" "$DEST/kaban"
 	echo "Installed: $("$DEST/kaban" --version) at $DEST/kaban"
 
+	# A failure here does not undo the installation, and an existing file may be the user's own.
+	local completions="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
+	if command -v fish >/dev/null && [ ! -e "$completions/kaban.fish" ]; then
+		if mkdir -p "$completions" && "$DEST/kaban" completions fish >"$tmp/kaban.fish" && install -m644 "$tmp/kaban.fish" "$completions/kaban.fish"; then
+			echo "Tab completion turned on for fish"
+		else
+			echo "warning: could not turn on Tab completion for fish; see kaban completions --help"
+		fi
+	fi
+
 	local found
 	found=$(command -v kaban || true)
 	if [ -z "$found" ]; then

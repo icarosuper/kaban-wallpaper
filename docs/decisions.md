@@ -72,6 +72,12 @@ the service file, so it works the same however it was installed.
 The service is `oneshot` with `RemainAfterExit`: without it, systemd would kill the `play` processes as soon as `restore` finished.
 For the same reason, `restore` only returns an error if no wallpaper opened.
 
+## Tab completion answered by the program
+
+The shell calls `kaban` on every Tab, instead of loading a generated list. Only this way can it suggest wallpapers and
+monitors, and the installed script does not age. The cost is depending on `unstable-dynamic` in `clap_complete`, whose API may
+change: check it when updating the crate.
+
 ## No X11
 
 It would be a whole second backend, with no direct equivalent to Wayland's frame request, which is what makes it possible to sleep
