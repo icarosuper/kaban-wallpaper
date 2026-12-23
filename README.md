@@ -13,7 +13,7 @@ Named after Kaban, from *Kemono Friends*.
 
 ## Gallery
 
-The sunset above, from *Kemono Friends*, is `braille`. Each one below uses another style.
+The sunset above, from *Kemono Friends*, is `braille`. The ones below use the other styles.
 
 **`blocks`** · *Seitokai ni mo Ana wa Aru!*
 
@@ -26,6 +26,10 @@ The sunset above, from *Kemono Friends*, is `braille`. Each one below uses anoth
 **`contour`** · *Monogatari*
 
 ![Nadeko winking in a red cap](docs/images/monogatari.webp)
+
+**`brightness`** in a single color, with `--mono "#40e0ff"` · *Houseki no Kuni*
+
+![Phos floating underwater, drawn only in cyan](docs/images/houseki.webp)
 
 The same frame in every style, straight from `kaban compare --cols 120` · *Sound! Euphonium*
 
@@ -133,10 +137,10 @@ The reasons behind the design are in [docs/decisions.md](docs/decisions.md).
 
 ## Credits
 
-Blue Archive belongs to NEXON Games and Yostar, Kemono Friends to the Kemono Friends Project, *Monogatari* to Nisio Isin,
-Kodansha, Aniplex and Shaft, *Seitokai ni mo Ana wa Aru!* to Muchimaro, Kodansha and Aniplex, and *Sound! Euphonium* to
-Ayano Takeda, Takarajimasha and Kyoto Animation. The images here only demonstrate the program, which is not affiliated with
-any of them.
+Blue Archive belongs to NEXON Games and Yostar, Kemono Friends to the Kemono Friends Project, *Houseki no Kuni* to
+Haruko Ichikawa, Kodansha and Orange, *Monogatari* to Nisio Isin, Kodansha, Aniplex and Shaft, *Seitokai ni mo Ana wa Aru!*
+to Muchimaro, Kodansha and Aniplex, and *Sound! Euphonium* to Ayano Takeda, Takarajimasha and Kyoto Animation. The images
+here only demonstrate the program, which is not affiliated with any of them.
 
 ## License
 
