@@ -9,7 +9,8 @@ e o player. Por isso o Kaban não usa OpenGL nem Vulkan: entrega pixels prontos 
 ## Guardar caracteres, não imagens
 
 Um GIF ou MP4 com as letras desenhadas traria de volta o player e a decodificação. O `.asciiw` guarda, por célula, um
-caractere (1 byte) e uma cor (RGB565, 2 bytes). Cada quadro é um XOR com o anterior, tudo em um fluxo zstd.
+caractere (1 byte) e uma cor (RGB565, 2 bytes). Cada quadro guarda só as células que mudaram, em XOR com
+o anterior, tudo em um fluxo zstd (medições em `otimizacao.md`).
 A leitura em fluxo mantém um só quadro na memória; o preço é não poder pular para um ponto do vídeo.
 
 ## Redesenhar só o que mudou
