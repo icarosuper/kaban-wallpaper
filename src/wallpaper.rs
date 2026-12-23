@@ -1,5 +1,5 @@
-//! Exibe um `.asciiw` na camada de fundo do Wayland (wlr-layer-shell), via memória
-//! compartilhada: este processo não abre nenhum contexto na GPU.
+//! Shows an `.asciiw` on the Wayland background layer (wlr-layer-shell), through shared
+//! memory: this process never opens a GPU context.
 
 use crate::format::{Cell, Reader};
 use crate::render::Renderer;
@@ -16,7 +16,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_l
 use zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1};
 use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1};
 
-/// Um buffer lembra o que tem desenhado, para só redesenhar a diferença.
+/// A buffer remembers what is drawn on it, so only the difference is redrawn.
 struct Buffer {
     wl: wl_buffer::WlBuffer,
     map: MmapMut,
@@ -26,7 +26,7 @@ struct Buffer {
 
 impl Buffer {
     fn pixels(&mut self) -> &mut [u32] {
-        // SAFETY: qualquer padrão de bits é um u32 válido, e align_to_mut cuida do alinhamento.
+        // SAFETY: any bit pattern is a valid u32, and align_to_mut takes care of alignment.
         let (head, px, _) = unsafe { self.map.align_to_mut::<u32>() };
         debug_assert!(head.is_empty());
         px
@@ -50,15 +50,15 @@ struct Screen {
     global: u32,
     name: String,
     scale: i32,
-    /// Resolução em pixels, para `monitors`.
+    /// Resolution in pixels, for `monitors`.
     mode: (i32, i32),
     surface: Option<(wl_surface::WlSurface, ZwlrLayerSurfaceV1)>,
-    /// Tamanho lógico pedido pelo compositor.
+    /// Logical size requested by the compositor.
     size: (i32, i32),
     canvas: Option<Canvas>,
-    /// O que está na tela agora; vazio = nada ainda.
+    /// What is on screen now; empty = nothing yet.
     shown: Vec<Cell>,
-    /// Aguardando o compositor pedir o próximo quadro. Sem pedido (tela oculta), tudo para.
+    /// Waiting for the compositor to request the next frame. With no request (hidden screen), everything stops.
     waiting: bool,
 }
 
@@ -88,7 +88,7 @@ struct Globals {
 
 struct State {
     globals: Globals,
-    /// Sem animação, só consulta os monitores.
+    /// Without an animation, only queries the monitors.
     player: Option<Player>,
     wanted: Vec<String>,
     screens: Vec<Screen>,
@@ -106,15 +106,15 @@ pub struct Monitor {
     pub scale: i32,
 }
 
-/// Conecta e espera o compositor descrever os monitores.
+/// Connects and waits for the compositor to describe the monitors.
 fn connect(wanted: Vec<String>, player: Option<Player>) -> Result<(Connection, wayland_client::EventQueue<State>, State)> {
-    let conn = Connection::connect_to_env().context("conectando ao Wayland")?;
+    let conn = Connection::connect_to_env().context("connecting to Wayland")?;
     let mut queue = conn.new_event_queue();
     conn.display().get_registry(&queue.handle(), ());
     let mut st = State { globals: Globals::default(), player, wanted, screens: vec![] };
     queue.roundtrip(&mut st)?;
     if st.globals.compositor.is_none() || st.globals.shm.is_none() || st.globals.shell.is_none() {
-        bail!("o compositor não oferece wlr-layer-shell (o GNOME, por exemplo, não oferece)");
+        bail!("the compositor does not support wlr-layer-shell (GNOME, for example, does not)");
     }
     queue.roundtrip(&mut st)?;
     Ok((conn, queue, st))
@@ -138,12 +138,12 @@ pub fn run(file: &Path, outputs: Vec<String>) -> Result<()> {
     st.open_surfaces(&qh);
     if !st.wanted.is_empty() && !st.screens.iter().any(|s| s.surface.is_some()) {
         let names: Vec<_> = st.screens.iter().map(|s| s.name.as_str()).collect();
-        eprintln!("aviso: monitor {} não encontrado (há: {}); esperando ele aparecer", st.wanted.join(", "), names.join(", "));
+        eprintln!("warning: monitor {} not found (available: {}); waiting for it to appear", st.wanted.join(", "), names.join(", "));
     }
 
     let mut due = Instant::now() + period;
     loop {
-        // Avança só se alguma tela está pronta para receber.
+        // Advance only if some screen is ready to receive a frame.
         let now = Instant::now();
         if animated && now >= due && st.screens.iter().any(Screen::ready) {
             if let Some(p) = &mut st.player {
@@ -151,7 +151,7 @@ pub fn run(file: &Path, outputs: Vec<String>) -> Result<()> {
             }
             due += period;
             if due < now {
-                due = now + period; // voltou de uma pausa: não tenta recuperar o atraso
+                due = now + period; // back from a pause: do not try to catch up
             }
         }
         for i in 0..st.screens.len() {
@@ -162,7 +162,7 @@ pub fn run(file: &Path, outputs: Vec<String>) -> Result<()> {
     }
 }
 
-/// Dorme até chegar um evento do compositor ou vencer o prazo.
+/// Sleeps until a compositor event arrives or the timeout expires.
 fn wait(conn: &Connection, queue: &mut wayland_client::EventQueue<State>, st: &mut State, timeout: Option<Duration>) -> Result<()> {
     if queue.dispatch_pending(st)? > 0 {
         return Ok(());
@@ -188,7 +188,7 @@ fn wait(conn: &Connection, queue: &mut wayland_client::EventQueue<State>, st: &m
         match guard.read() {
             Ok(_) => {}
             Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(e) => return Err(e).context("conexão com o Wayland encerrada"),
+            Err(e) => return Err(e).context("Wayland connection closed"),
         }
         queue.dispatch_pending(st)?;
     }
@@ -210,7 +210,7 @@ impl State {
             layer.set_anchor(Anchor::all());
             layer.set_exclusive_zone(-1);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-            // Região vazia: cliques passam direto.
+            // Empty region: clicks pass straight through.
             let region = compositor.create_region(qh, ());
             surface.set_input_region(Some(&region));
             region.destroy();
@@ -256,7 +256,7 @@ impl State {
     }
 }
 
-/// Dois buffers: um na tela, outro para desenhar.
+/// Two buffers: one on screen, the other to draw on.
 fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), qh: &QueueHandle<State>) -> Result<Canvas> {
     let (w, h) = (size.0 as usize, size.1 as usize);
     let renderer = Renderer::new(&reader.header, w, h)?;
@@ -265,7 +265,7 @@ fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), qh: &QueueHand
     for _ in 0..2 {
         let file = File::from(rustix::fs::memfd_create("kaban", rustix::fs::MemfdFlags::CLOEXEC)?);
         file.set_len(bytes as u64)?;
-        // SAFETY: o memfd é anônimo; só o compositor também o mapeia, e apenas para ler.
+        // SAFETY: the memfd is anonymous; only the compositor also maps it, and only for reading.
         let map = unsafe { MmapMut::map_mut(&file)? };
         let pool = shm.create_pool(file.as_fd(), bytes as i32, qh, ());
         let wl = pool.create_buffer(0, size.0, size.1, size.0 * 4, wl_shm::Format::Xrgb8888, qh, ());
@@ -353,7 +353,7 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for State {
     }
 }
 
-/// O dado é o id da superfície que pediu o quadro.
+/// The data is the id of the surface that requested the frame.
 impl Dispatch<wl_callback::WlCallback, u32> for State {
     fn event(st: &mut Self, _: &wl_callback::WlCallback, ev: wl_callback::Event, id: &u32, _: &Connection, _: &QueueHandle<Self>) {
         if let wl_callback::Event::Done { .. } = ev
@@ -364,7 +364,7 @@ impl Dispatch<wl_callback::WlCallback, u32> for State {
     }
 }
 
-// XRGB8888 é obrigatório no protocolo; não há formato a negociar.
+// XRGB8888 is mandatory in the protocol; there is no format to negotiate.
 delegate_noop!(State: ignore wl_shm::WlShm);
 delegate_noop!(State: ignore wl_surface::WlSurface);
 delegate_noop!(State: wl_compositor::WlCompositor);

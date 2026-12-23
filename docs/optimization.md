@@ -1,0 +1,120 @@
+# Optimizations tested
+
+Read this before trying to make playback lighter: it covers what has already been measured, including what did **not** work.
+Tested something new? Write it down here, even if the result is bad.
+
+Measurements from 2026-12-23 on niri, at 30 fps, with the Nozomi and Hikari videos. Another compositor may give different results.
+
+| Idea | Result | Status |
+|---|---|---|
+| Do not leave the font taking up memory | 5 to 6.5 MB less per process | **Done** |
+| Store only the cells that changed | File 25 to 31% smaller, ~8% less kaban CPU | **Done** (format v2) |
+| Merge neighboring rows in the damage | Gain on niri close to the noise | Do not do it without better measurements |
+| Split the damage into smaller rectangles | niri uses more | Rejected |
+| Stronger compression | Only 3 to 8% smaller, at a cost in playback or conversion | Rejected |
+| A single buffer | The animation stops | Rejected |
+| Draw on the GPU | Brings back the VRAM usage | Rejected (see `decisions.md`) |
+
+## Done: do not leave the font taking up memory
+
+Opening the font reads all of its characters and uses about 6 MB. The memory was freed, but glibc held on to it for as long as the
+wallpaper ran. Now (`atlas`, in `render.rs`):
+
+- the font is only opened if some character needs it; space, braille and blocks do not;
+- after the font is used, `malloc_trim` returns the memory. It only exists in glibc.
+
+| Pss at 1080p | Before | After |
+|---|---|---|
+| Nozomi, 320 columns, `brightness` | 21.7 MB | 16.8 MB |
+| Nozomi, 480 columns, `braille` | 23.5 MB | 17.0 MB |
+
+The musl binary in the releases has no `malloc_trim` and does not need it: its memory was equal to or lower than glibc's in
+both cases. The `snapshot` images are identical to the earlier ones.
+
+Of what remains, about 8 MB are the two screen buffers (16 MB, shared with niri in the Pss count) and some 4 MB
+appear as the file is read, probably the zstd window (`WINDOW_LOG`). We have not tested a smaller window.
+
+## Done: store only the cells that changed
+
+In format v1, each frame stored the entire XORed grid, almost all zeros, because only 3 to 6% of the cells change. The idea came from
+[mojie](https://github.com/notwld/mojie), which stores only the changed runs, without zstd. We tested four layouts, all with
+the same zstd (level 15) and the full videos:
+
+| File | v1 | By run | Planes | **Planes + XOR** | Planes without merging |
+|---|---|---|---|---|---|
+| nozomi (320) | 19.8 MB | -19% | -17% | **-31%** | -21% |
+| nozomi-contour-480 | 39.9 MB | -23% | -20% | **-25%** | -23% |
+| nozomi-braille-320 | 20.0 MB | -16% | -13% | **-29%** | -16% |
+| nozomi-braille-480 | 50.4 MB | -13% | -12% | **-27%** | -15% |
+| nozomi-braille-640 | 85.5 MB | -13% | -12% | **-26%** | -15% |
+| hikari (320) | 32.3 MB | -16% | -13% | **-30%** | -18% |
+| hikari-braille-480 | 77.9 MB | -16% | -11% | **-27%** | -14% |
+
+We adopted "planes + XOR", described at the top of `format.rs`. In 8 files, every frame came out identical to v1's,
+including on the loop:
+
+- **Reading:** from 0.088 to 0.052 ms per frame (nozomi-braille-480).
+- **kaban CPU, during playback:** from 1.49% to 1.37% of one core (average of 3 alternating 7 s runs; the ranges nearly
+  touch), measured on the prototype.
+- **Memory:** the same (+0.2 MB).
+
+The gain that matters is the file size. The program does not read v1: the switch came before the first release, and the
+existing files were rewritten losslessly.
+
+## Rejected: stronger compression
+
+The `.asciiw` is already compressed with zstd level 15 and a 4 MB window. Recompressing the body of the file:
+
+| Compression | nozomi (320) | hikari-braille-480 | Cost |
+|---|---|---|---|
+| Uncompressed | 25.1 MB | 90.8 MB | |
+| **Current: zstd 15, 4 MB window** | **13.8 MB** | **57.1 MB** | |
+| zstd 19, same window | -3% | -3% | slower conversion |
+| zstd 22, same window | -3% | -3% | even slower conversion |
+| zstd 22, 128 MB window | -4% | -6% | up to 128 MB of RAM during playback |
+| xz 6 | -7% | -8% | ~11 times more CPU to read |
+
+What still helps a lot is having less data: fewer columns, fewer fps or a higher `--smooth`, all with visual loss.
+Hikari takes 23 MB with 320 columns in `brightness` and 57 MB with 480 in `braille`.
+
+## Rejected: a single buffer
+
+It would save 8 MB per monitor, and niri seemed to release the buffer within 1 to 2 ms. But it releases the **previous** one, and only
+after receiving the next. With just one, kaban waits forever and the animation stops (0% CPU, which is misleading when measuring).
+It would only work for a still image, creating the second buffer only when there is animation. Not done.
+
+## Damage: one rectangle per row is a good middle ground
+
+Only 3 to 6% of the cells change, but the declared damage covers 54 to 65% of the screen, because each row spans from the first to
+the last changed cell. The alternatives, on Nozomi braille 480:
+
+| Damage | Rectangles per frame | Area | niri CPU |
+|---|---|---|---|
+| Current: one per row | up to 1 per row | 65% | ~10.9% |
+| Split where there are more than 32 unchanged cells | ~810 | 16% | ~14% |
+| Merge neighboring rows (like mojie) | ~2 | not measured | ~9.8% |
+
+The whole of niri, without the test kaban, used ~8%. The smaller area does not pay off: the number of rectangles weighs more. Merging
+gave ~1 point less on average over 5 runs of 7 to 8 s, but they ranged from 9.0 to 11.6%, against 10.0 to 12.3% for the current one.
+Deciding would take longer runs with an idle desktop.
+
+## Cost of the color behind the characters
+
+Nozomi braille 480, 30 fps, 1280x768, CPU of one core (averages of 2 to 3 measurements of 8 to 10 s, with ~0.1 point of noise):
+
+| Program | No color behind | With `--bg 0.3` |
+|---|---|---|
+| Before the option | 1.26% and 1.37% | did not exist |
+| First version: four multiplications per pixel | 1.50% | 1.47% |
+| Current: two, with the rest computed per cell | 1.44% | 1.44% |
+
+In other words, ~0.1 point more, with or without the color. The image is identical in both versions, and the file size is the same.
+
+## How to measure
+
+- **Memory:** `Pss` and `Pss_Anon` in `/proc/PID/smaps_rollup`. Compare on the same monitor: the buffers depend on its size.
+- **kaban CPU:** first field of `/proc/PID/schedstat` (nanoseconds). `/proc/PID/stat` counts in 10 ms steps, too
+  imprecise for a 1% load.
+- **niri CPU:** also measure without the test, alternate the versions (A B B A) and repeat. The noise exceeds 1 point.
+- **Confirm that it is animating** by counting the `commit`s (command in `CLAUDE.md`): standing still is cheap too.
+- `kaban play FILE -o MONITOR` on a monitor without kaban does not touch what `restore` keeps.

@@ -1,80 +1,82 @@
-# kaban: guia para agentes de IA
+# kaban: guide for AI agents
 
-O programa converte vídeo, GIF ou imagem em ASCII colorido (arquivo .asciiw) e o exibe como
-wallpaper animado no Wayland. Nenhum comando faz perguntas. Só `play` fica em execução; use `start`.
+The program converts a video, GIF or image into colored ASCII (an .asciiw file) and shows it as an
+animated wallpaper on Wayland. No command asks questions. Only `play` stays running; use `start`.
 
-## Passo a passo
+## Step by step
 
-1. Veja os monitores:             kaban monitors --json
-2. Compare os métodos:            kaban compare VIDEO --at 5 -o /tmp/comparacao.png
-   Abra a imagem e escolha com o usuário. Escolha um momento (--at) representativo do vídeo.
-3. Teste ajustes num trecho:      kaban convert VIDEO -n teste --start 5 --duration 2 --style contour
-   e confira:                     kaban snapshot teste /tmp/quadro.png
-4. Converta o vídeo inteiro:      kaban convert VIDEO -n NOME --style contour
-5. Exiba:                         kaban start NOME -o DP-3
-6. Confirme:                      kaban status --json
+1. List the monitors:             kaban monitors --json
+2. Compare the styles:            kaban compare VIDEO --at 5 -o /tmp/comparison.png
+   Open the image and choose with the user. Pick a representative moment of the video (--at).
+3. Test settings on an excerpt:   kaban convert VIDEO -n test --start 5 --duration 2 --style contour
+   and check it:                  kaban snapshot test /tmp/frame.png
+4. Convert the whole video:       kaban convert VIDEO -n NAME --style contour
+5. Show it:                       kaban start NAME -o DP-3
+6. Confirm:                       kaban status --json
 
-## Métodos (--style)
+## Styles (--style)
 
-- brightness  Clássico, caractere mais cheio onde é mais claro. Bom para fundo escuro.
-- contour     Contornos sobre preenchimento escurecido. Bom para anime e desenho.
-- lines       Só os contornos, minimalista. Fundo quase todo vazio.
-- blocks      Blocos cheios, aparência de pixel art. O mais claro e fiel às cores.
-- braille     Pontos, o que mostra mais detalhe.
+- brightness  Classic, fuller characters where the image is brighter. Good for dark backgrounds.
+- contour     Outlines over a darkened fill. Good for anime and cartoons.
+- lines       Outlines only, minimalist. Almost all of the background is empty.
+- blocks      Solid blocks, pixel art look. The brightest and most faithful to the colors.
+- braille     Dots, the style that shows the most detail.
 
-## Se o resultado ficou ruim
+## If the result looks bad
 
-- Escuro demais                   --gain 1.5 (soma-se ao tom automático)
-- Claro, sem detalhe              --contrast 2.2
-- Escuro, sem detalhe             --contrast 0.5
-- Cores apagadas                  --bg 0.5 (mais cor atrás das letras)
-- Pouca cara de terminal          --bg 0 (letras sobre fundo liso)
-- Pouco detalhe, rosto sem boca   --style braille, ou --cols 480 (letras menores)
-- Letras pequenas demais          --cols 200
-- Poucos contornos / demais       --edge 0.05 / --edge 0.2
-- Assunto pequeno no quadro       --crop LARGURAxALTURA+X+Y (pixels do vídeo original)
-- Cintilação                      --smooth 16
-- Vídeo de outra proporção        --fit cover (padrão) corta as sobras; --fit contain deixa margens
-- Tela diferente do maior monitor --size 2560x1440
+- Too dark                        --gain 1.5 (applied on top of the automatic tone)
+- Bright, lacking detail          --contrast 2.2
+- Dark, lacking detail            --contrast 0.5
+- Washed-out colors               --bg 0.5 (more color behind the characters)
+- Not enough of a terminal look   --bg 0 (characters over a plain background)
+- Little detail, face has no mouth --style braille, or --cols 480 (smaller characters)
+- Characters too small            --cols 200
+- Too few / too many outlines     --edge 0.05 / --edge 0.2
+- Subject small in the frame      --crop WIDTHxHEIGHT+X+Y (pixels of the original video)
+- Flicker                         --smooth 16
+- Video with another aspect ratio --fit cover (default) crops the excess; --fit contain leaves margins
+- Screen is not the largest monitor --size 2560x1440
 
-O tom é automático: o programa mede o vídeo inteiro e clareia os escuros. A saída do `convert` traz o
-`contrast` usado; passe outro em --contrast para ajustar a partir dele. --contrast desliga a medição.
+The tone is automatic: the program measures the whole video and brightens dark ones. The output of `convert`
+includes the `contrast` it used; pass another value to --contrast to adjust from there. --contrast turns the
+measurement off.
 
-`--bg` é 0.3 por padrão, mas 0 em `lines` e com --mono. `--background` é outra coisa: a cor lisa do fundo.
+`--bg` is 0.3 by default, but 0 in `lines` and with --mono. `--background` is something else: the plain
+background color.
 
-`--ramp "LETRAS"` troca os caracteres de brightness, contour e blocks. A ordem não importa. Inclua um
-espaço para as áreas escuras ficarem vazias.
+`--ramp "CHARACTERS"` replaces the characters of brightness, contour and blocks. The order does not matter.
+Include a space so that dark areas stay empty.
 
-`--cols` é aproximado: o programa ajusta para letras de tamanho inteiro que preencham a tela.
-Em 1920x1080, 320, 384, 480 e 640 são exatos. Vale `compare --cols 320,480,640` para escolher.
+`--cols` is approximate: the program adjusts it so that whole-pixel cells fill the screen.
+On 1920x1080, 320, 384, 480 and 640 are exact. `compare --cols 320,480,640` is a good way to choose.
 
-Converter leva de segundos a poucos minutos, conforme a duração e a resolução.
+Converting takes from seconds to a few minutes, depending on duration and resolution.
 
-## Saída e erros
+## Output and errors
 
-- `--json` funciona em todos os comandos, exceto `guide` e `play`: um objeto ou lista em stdout.
-- Erro: código de saída 1 (2 para argumento inválido) e mensagem em stderr. Com --json, os
-  erros de código 1 saem em stderr como {"error": "..."}.
-- Converter com um nome que já existe substitui o arquivo.
-- A biblioteca fica em ~/.local/share/kaban. Para apagar um wallpaper, apague o arquivo.
-- `start` substitui o wallpaper anterior do mesmo monitor. Se um `start` usou vários monitores
-  (-o A -o B), trocar ou tirar um deles libera todos.
+- `--json` works with every command except `guide` and `play`: one object or list on stdout.
+- Error: exit code 1 (2 for an invalid argument) and a message on stderr. With --json, errors
+  with code 1 are written to stderr as {"error": "..."}.
+- Converting with a name that already exists replaces the file.
+- The library is in ~/.local/share/kaban. To delete a wallpaper, delete its file.
+- `start` replaces the previous wallpaper on the same monitor. If one `start` used several monitors
+  (-o A -o B), replacing or removing one of them releases all of them.
 
-## Iniciar com a sessão
+## Starting with the session
 
-- Ative uma vez:   kaban autostart enable
-- Confira:         kaban autostart status --json   ("restores" = o que será reaberto)
-- Desative:        kaban autostart disable
+- Enable once:     kaban autostart enable
+- Check:           kaban autostart status --json   ("restores" = what will be reopened)
+- Disable:         kaban autostart disable
 
-Volta o que estava no último `start` de cada monitor; `stop` faz esquecer, `play` não conta.
-O padrão é um serviço de usuário do systemd; onde ele não controla a sessão gráfica, um arquivo
-em ~/.config/autostart (`--provider xdg`). Em compositor sem nenhum dos dois, ponha
-`kaban restore` no autostart dele. Rode `enable` de novo se o executável mudar de pasta.
+It brings back what was in the last `start` of each monitor; `stop` makes it forget, `play` does not count.
+The default is a systemd user service; where systemd does not manage the graphical session, a file
+in ~/.config/autostart (`--provider xdg`). On a compositor with neither, put `kaban restore` in
+its own autostart. Run `enable` again if the executable moves to another folder.
 
-## Overview do niri
+## niri overview
 
-Por padrão, o wallpaper aparece em miniatura em cada área de trabalho. Para ele ficar parado e inteiro
-atrás de todas, o usuário pode pôr isto na config do niri (25.05 ou mais novo; confira com `niri validate`):
+By default, the wallpaper shows up as a thumbnail in each workspace. To keep it still and whole
+behind all of them, the user can put this in the niri config (25.05 or newer; check with `niri validate`):
 
     layer-rule {
         match namespace="^kaban$"
@@ -84,4 +86,4 @@ atrás de todas, o usuário pode pôr isto na config do niri (25.05 ou mais novo
         background-color "transparent"
     }
 
-Se já houver um bloco `layout`, coloque nele só a linha `background-color`.
+If there is already a `layout` block, add only the `background-color` line to it.

@@ -1,15 +1,15 @@
-//! Formato `.asciiw`: texto e cores por quadro, sem nenhuma imagem.
+//! The `.asciiw` format: text and colors per frame, with no images at all.
 //!
-//! Cabeçalho (little-endian):
-//!   "ASCW" | versão u8 | colunas u16 | linhas u16 | célula larg. u8 | célula alt. u8
-//!   | fps×1000 u32 | quadros u32 | fundo RGB [u8; 3] | tinta do fundo u8
-//!   | tamanho da lista em bytes u16 | caracteres em UTF-8
-//! Corpo: um único fluxo zstd. Cada quadro guarda só as células que mudaram, em trechos:
-//!   tamanho da lista de trechos em bytes u32 | número de células u32 | lista de trechos | três planos
-//! Cada trecho são dois varints: quantas células pular desde o trecho anterior e quantas ele tem.
-//! Os planos (caractere, cor baixa, cor alta em RGB565) têm um byte por célula dos trechos, em XOR
-//! com o quadro anterior; antes do primeiro quadro, tudo é zero.
-//! Ler em fluxo mantém só um quadro na memória, seja qual for a duração do vídeo.
+//! Header (little-endian):
+//!   "ASCW" | version u8 | columns u16 | rows u16 | cell width u8 | cell height u8
+//!   | fps×1000 u32 | frames u32 | background RGB [u8; 3] | background tint u8
+//!   | list size in bytes u16 | characters in UTF-8
+//! Body: a single zstd stream. Each frame stores only the cells that changed, in runs:
+//!   size of the run list in bytes u32 | number of cells u32 | run list | three planes
+//! Each run is two varints: how many cells to skip since the previous run and how many it has.
+//! The planes (character, low color, high color in RGB565) have one byte per cell in the runs, XORed
+//! with the previous frame; before the first frame, everything is zero.
+//! Streaming keeps only one frame in memory, however long the video is.
 
 use anyhow::{Context, Result, bail, ensure};
 use std::fs::File;
@@ -19,19 +19,19 @@ use std::path::Path;
 const MAGIC: &[u8; 4] = b"ASCW";
 const VERSION: u8 = 3;
 const MAX_CELLS: usize = 1 << 20;
-/// Janela de compressão de 4 MB: limita a memória de quem exibe.
+/// 4 MB compression window: limits memory use during playback.
 const WINDOW_LOG: u32 = 22;
-const CORRUPT: &str = "arquivo corrompido ou incompleto";
+const CORRUPT: &str = "corrupt or incomplete file";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Cell {
-    /// Um byte no arquivo; aqui é maior para caber o valor de `UNDRAWN`.
+    /// One byte in the file; larger here so that `UNDRAWN` fits.
     pub glyph: u16,
     pub color: u16,
 }
 
 impl Cell {
-    /// Diferente de qualquer célula real (há no máximo 256 caracteres): força o desenho.
+    /// Different from any real cell (there are at most 256 characters): forces drawing.
     pub const UNDRAWN: Cell = Cell { glyph: 256, color: 0 };
 }
 
@@ -39,12 +39,12 @@ impl Cell {
 pub struct Header {
     pub cols: u16,
     pub rows: u16,
-    /// Proporção da célula (largura, altura).
+    /// Cell aspect ratio (width, height).
     pub cell: (u8, u8),
     pub fps_milli: u32,
     pub frames: u32,
     pub background: [u8; 3],
-    /// Quanto da cor da letra aparece atrás dela: 0 = só o fundo, 255 = tudo.
+    /// How much of the character's color shows behind it: 0 = background only, 255 = all of it.
     pub tint: u8,
     pub glyphs: Vec<char>,
 }
@@ -55,10 +55,10 @@ impl Header {
     }
 
     fn validate(&self) -> Result<()> {
-        ensure!(self.cells() > 0 && self.cells() <= MAX_CELLS, "grade inválida: {}x{}", self.cols, self.rows);
-        ensure!(self.cell.0 > 0 && self.cell.1 > 0, "proporção de célula inválida");
-        ensure!((100..=240_000).contains(&self.fps_milli), "fps inválido");
-        ensure!(!self.glyphs.is_empty() && self.glyphs.len() <= 256, "lista de caracteres inválida");
+        ensure!(self.cells() > 0 && self.cells() <= MAX_CELLS, "invalid grid: {}x{}", self.cols, self.rows);
+        ensure!(self.cell.0 > 0 && self.cell.1 > 0, "invalid cell aspect ratio");
+        ensure!((100..=240_000).contains(&self.fps_milli), "invalid fps");
+        ensure!(!self.glyphs.is_empty() && self.glyphs.len() <= 256, "invalid character list");
         Ok(())
     }
 
@@ -81,14 +81,14 @@ impl Header {
     fn read(r: &mut impl Read) -> Result<Self> {
         fn take<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {
             let mut b = [0; N];
-            r.read_exact(&mut b).context("cabeçalho incompleto")?;
+            r.read_exact(&mut b).context("incomplete header")?;
             Ok(b)
         }
         if &take::<4>(r)? != MAGIC {
-            bail!("não é um arquivo .asciiw");
+            bail!("not an .asciiw file");
         }
         let [version] = take(r)?;
-        ensure!(version == VERSION, "versão {version} do formato não suportada; converta o vídeo de novo");
+        ensure!(version == VERSION, "format version {version} is not supported; convert the video again");
         let cols = u16::from_le_bytes(take(r)?);
         let rows = u16::from_le_bytes(take(r)?);
         let [cw, ch] = take(r)?;
@@ -97,8 +97,8 @@ impl Header {
         let background = take(r)?;
         let [tint] = take(r)?;
         let mut text = vec![0; u16::from_le_bytes(take(r)?) as usize];
-        r.read_exact(&mut text).context("cabeçalho incompleto")?;
-        let glyphs = String::from_utf8(text).context("caracteres inválidos")?.chars().collect();
+        r.read_exact(&mut text).context("incomplete header")?;
+        let glyphs = String::from_utf8(text).context("invalid characters")?.chars().collect();
         let h = Header { cols, rows, cell: (cw, ch), fps_milli, frames, background, tint, glyphs };
         h.validate()?;
         Ok(h)
@@ -115,7 +115,7 @@ impl Writer {
     pub fn create(path: &Path, mut header: Header) -> Result<Self> {
         header.frames = 0;
         header.validate()?;
-        let mut file = File::create(path).with_context(|| format!("criando {}", path.display()))?;
+        let mut file = File::create(path).with_context(|| format!("creating {}", path.display()))?;
         header.write(&mut file)?;
         let mut enc = zstd::Encoder::new(file, 15)?;
         enc.window_log(WINDOW_LOG)?;
@@ -125,7 +125,7 @@ impl Writer {
 
     pub fn frame(&mut self, cells: &[Cell]) -> Result<()> {
         let n = self.header.cells();
-        ensure!(cells.len() == n, "quadro com tamanho errado");
+        ensure!(cells.len() == n, "frame has the wrong size");
         let changed = |i: usize| i < n && cells[i] != self.prev[i];
         let mut runs = Vec::new();
         let mut planes: [Vec<u8>; 3] = Default::default();
@@ -135,7 +135,7 @@ impl Writer {
                 i += 1;
                 continue;
             }
-            // Uma célula igual entre duas alteradas entra no trecho: abrir outro custaria mais.
+            // An unchanged cell between two changed ones joins the run: opening another would cost more.
             let start = i;
             while changed(i) || changed(i + 1) {
                 i += 1;
@@ -161,9 +161,9 @@ impl Writer {
         Ok(())
     }
 
-    /// Fecha o fluxo e grava a contagem de quadros no cabeçalho.
+    /// Closes the stream and writes the frame count to the header.
     pub fn finish(self) -> Result<Header> {
-        ensure!(self.header.frames > 0, "nenhum quadro convertido");
+        ensure!(self.header.frames > 0, "no frames were converted");
         let mut file = self.enc.finish()?;
         file.seek(SeekFrom::Start(0))?;
         self.header.write(&mut file)?;
@@ -176,7 +176,7 @@ pub struct Reader {
     file: File,
     body: u64,
     dec: zstd::Decoder<'static, BufReader<File>>,
-    /// O quadro atual, como está no arquivo.
+    /// The current frame, as it is in the file.
     cells: Vec<Cell>,
     buf: Vec<u8>,
     next: u32,
@@ -184,16 +184,16 @@ pub struct Reader {
 
 impl Reader {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut file = File::open(path).with_context(|| format!("abrindo {}", path.display()))?;
+        let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
         let header = Header::read(&mut file)?;
-        ensure!(header.frames > 0, "arquivo sem quadros (conversão interrompida?)");
+        ensure!(header.frames > 0, "file has no frames (interrupted conversion?)");
         let body = file.stream_position()?;
         let dec = decoder(&file)?;
         let cells = vec![Cell::default(); header.cells()];
         Ok(Self { header, file, body, dec, cells, buf: vec![], next: 0 })
     }
 
-    /// Lê o próximo quadro em `out`; depois do último, volta ao primeiro.
+    /// Reads the next frame into `out`; after the last one, goes back to the first.
     pub fn next_frame(&mut self, out: &mut [Cell]) -> Result<()> {
         if self.next == self.header.frames {
             self.file.seek(SeekFrom::Start(self.body))?;
@@ -207,7 +207,7 @@ impl Reader {
             Ok(u32::from_le_bytes(b) as usize)
         };
         let (list, count) = (size()?, size()?);
-        // Antes de reservar memória: cada trecho tem ao menos uma célula e dois varints de até 3 bytes.
+        // Before reserving memory: each run has at least one cell and two varints of up to 3 bytes.
         ensure!(count <= self.cells.len() && list <= count * 6, CORRUPT);
         self.buf.resize(list + count * 3, 0);
         self.dec.read_exact(&mut self.buf).context(CORRUPT)?;
@@ -217,14 +217,14 @@ impl Reader {
 
         let last = self.header.glyphs.len() as u16 - 1;
         for (o, c) in out.iter_mut().zip(&self.cells) {
-            // min(): um arquivo malformado não pode apontar para fora da fonte
+            // min(): a malformed file must not point outside the font
             *o = Cell { glyph: c.glyph.min(last), color: c.color };
         }
         Ok(())
     }
 }
 
-/// Aplica os trechos de um quadro; `None` se saírem da grade ou não baterem com `count`.
+/// Applies a frame's runs; `None` if they leave the grid or do not match `count`.
 fn apply(cells: &mut [Cell], mut runs: &[u8], planes: &[u8], count: usize) -> Option<()> {
     let (glyph, color) = planes.split_at(count);
     let (lo, hi) = color.split_at(count);
@@ -244,7 +244,7 @@ fn apply(cells: &mut [Cell], mut runs: &[u8], planes: &[u8], count: usize) -> Op
     (done == count).then_some(())
 }
 
-/// 7 bits por byte, do menos ao mais significativo; o bit alto indica que há mais.
+/// 7 bits per byte, least to most significant; the high bit means there is more.
 fn write_varint(out: &mut Vec<u8>, mut v: usize) {
     while v >= 128 {
         out.push(v as u8 | 128);
@@ -253,7 +253,7 @@ fn write_varint(out: &mut Vec<u8>, mut v: usize) {
     out.push(v as u8);
 }
 
-/// No máximo 3 bytes, o suficiente para `MAX_CELLS`.
+/// At most 3 bytes, enough for `MAX_CELLS`.
 fn read_varint(b: &mut &[u8]) -> Option<usize> {
     let mut v = 0;
     for shift in [0, 7, 14] {
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn grava_le_e_repete() {
+    fn writes_reads_and_loops() {
         let path = temp("loop");
         let frames: Vec<Vec<Cell>> = (0..3u16)
             .map(|f| (0..6u16).map(|i| Cell { glyph: (f + i) % 4, color: f * 1000 + i }).collect())
@@ -302,13 +302,13 @@ mod tests {
         let mut out = vec![Cell::default(); 6];
         for i in 0..7 {
             r.next_frame(&mut out).unwrap();
-            assert_eq!(out, frames[i % 3], "quadro {i}");
+            assert_eq!(out, frames[i % 3], "frame {i}");
         }
         std::fs::remove_file(path).unwrap();
     }
 
     #[test]
-    fn recusa_arquivo_invalido() {
+    fn rejects_invalid_file() {
         assert!(Header::read(&mut &b"GIF89a......................"[..]).is_err());
         let mut h = header();
         h.cols = 0;
@@ -318,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn limita_caractere_fora_da_lista() {
+    fn clamps_character_outside_the_list() {
         let path = temp("glyph");
         let mut w = Writer::create(&path, header()).unwrap();
         w.frame(&[Cell { glyph: 200, color: 0 }; 6]).unwrap();
@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn varint_vai_e_volta() {
+    fn varint_round_trip() {
         for v in [0, 1, 127, 128, 16_383, 16_384, MAX_CELLS] {
             let mut b = Vec::new();
             write_varint(&mut b, v);
@@ -341,19 +341,19 @@ mod tests {
     }
 
     #[test]
-    fn recusa_trechos_invalidos() {
-        // (trechos, número de células declarado) em uma grade de 6
+    fn rejects_invalid_runs() {
+        // (runs, declared number of cells) on a grid of 6
         let ok = |runs: &[u8], count: usize| apply(&mut [Cell::default(); 6], runs, &vec![1; count * 3], count).is_some();
         assert!(ok(&[], 0));
         assert!(ok(&[1, 2, 1, 2], 4));
-        assert!(!ok(&[5, 2], 2), "passa do fim da grade");
-        assert!(!ok(&[0, 3], 2), "mais células do que o declarado");
-        assert!(!ok(&[0, 1], 2), "menos células do que o declarado");
-        assert!(!ok(&[0], 0), "trecho pela metade");
+        assert!(!ok(&[5, 2], 2), "goes past the end of the grid");
+        assert!(!ok(&[0, 3], 2), "more cells than declared");
+        assert!(!ok(&[0, 1], 2), "fewer cells than declared");
+        assert!(!ok(&[0], 0), "truncated run");
     }
 
     #[test]
-    fn arquivo_estragado_da_erro_sem_travar() {
+    fn damaged_file_fails_without_hanging() {
         let path = temp("corrupt");
         for (list, count) in [(u32::MAX, u32::MAX), (7, 1), (0, 7), (2, 6)] {
             let mut file = File::create(&path).unwrap();

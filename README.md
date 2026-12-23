@@ -1,75 +1,75 @@
 # Kaban
 
-Converte vídeos e GIFs em ASCII colorido e os exibe como wallpaper animado no Wayland.
+Converts videos and GIFs into colored ASCII and shows them as animated wallpapers on Wayland.
 
-O vídeo é convertido uma vez para um arquivo `.asciiw`, que guarda só caracteres e cores.
-Na exibição não há vídeo para decodificar: o programa desenha as letras na CPU, apenas as que
-mudaram, e não abre contexto na GPU.
+The video is converted once into an `.asciiw` file, which stores only characters and colors.
+Playback has no video to decode: the program draws the characters on the CPU, only the ones that
+changed, and never opens a GPU context.
 
-## Requisitos
+## Requirements
 
-- Wayland, em um compositor com `wlr-layer-shell` (testado só no niri). X11 e GNOME não funcionam
-- `ffmpeg` e `ffprobe`, apenas para converter e para o `snapshot`
+- Wayland, on a compositor with `wlr-layer-shell` (tested only on niri). X11 and GNOME do not work
+- `ffmpeg` and `ffprobe`, only for converting and for `snapshot`
 
-## Instalação
+## Installation
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/icarosuper/kaban-wallpaper/master/install.sh | bash
 ```
 
-Baixa a última release (x86_64 ou aarch64), confere o checksum e instala em `~/.local/bin`. Rode de novo para atualizar.
-Para compilar, com Rust: `cargo install --path .`
+Downloads the latest release (x86_64 or aarch64), verifies the checksum and installs to `~/.local/bin`. Run it again to update.
+To build it yourself, with Rust: `cargo install --path .`
 
-## Uso
+## Usage
 
-```fish
-kaban compare video.mp4 --at 5                  # imagem com todos os métodos
-kaban convert video.mp4 -n nome --style contour # salva em ~/.local/share/kaban
-kaban start nome -o DP-3                        # sem -o, usa todos os monitores
+```sh
+kaban compare video.mp4 --at 5                  # image with every style
+kaban convert video.mp4 -n name --style contour # saves to ~/.local/share/kaban
+kaban start name -o DP-3                        # without -o, uses every monitor
 kaban status
 kaban stop
-kaban autostart enable                          # volta sozinho ao entrar na sessão
+kaban autostart enable                          # comes back automatically at login
 ```
 
-Todos os comandos têm `--help`. Para agentes de IA há o `kaban guide` e a opção `--json`.
+Every command has `--help`. For AI agents there are `kaban guide` and the `--json` option.
 
-Métodos (`--style`): `brightness`, `contour`, `lines`, `blocks` e `braille`.
+Styles (`--style`): `brightness`, `contour`, `lines`, `blocks` and `braille`.
 
-O tom é medido no vídeo inteiro, e os escuros são clareados. Ajustes úteis no `convert` (todos em `convert --help`):
+The tone is measured over the whole video, and dark ones are brightened. Useful `convert` settings (all of them in `convert --help`):
 
-| Opção | Efeito |
+| Option | Effect |
 |---|---|
-| `--cols 480` | Mais colunas = mais detalhe, letras menores. As linhas saem do tamanho do monitor |
-| `--fit contain` | Mostra o vídeo inteiro, com margens, em vez de cortar para preencher |
-| `--start 10 --duration 5` | Usa só um trecho |
-| `--crop 1100x618+158+80` | Recorta o original |
-| `--gain 1.5` | Clareia, além do tom automático |
-| `--contrast 1.6` | Tom manual: menor clareia, maior escurece |
-| `--bg 0` | Letras sobre fundo liso, sem a cor atrás delas (padrão: 0.3) |
-| `--ramp " .oO@"` | Escolhe os caracteres, em qualquer ordem |
-| `--sharpen 1` | Realça os traços |
-| `--edge 0.1` | Menor = mais contornos |
-| `--mono "#33ff66"` | Uma cor só |
+| `--cols 480` | More columns = more detail, smaller characters. Rows follow from the monitor size |
+| `--fit contain` | Shows the whole video, with margins, instead of cropping to fill |
+| `--start 10 --duration 5` | Uses only an excerpt |
+| `--crop 1100x618+158+80` | Crops the original |
+| `--gain 1.5` | Brightens, on top of the automatic tone |
+| `--contrast 1.6` | Manual tone: lower brightens, higher darkens |
+| `--bg 0` | Characters over a plain background, without the color behind them (default: 0.3) |
+| `--ramp " .oO@"` | Chooses the characters, in any order |
+| `--sharpen 1` | Sharpens the lines |
+| `--edge 0.1` | Lower = more outlines |
+| `--mono "#33ff66"` | A single color |
 
-## Código
+## Code
 
-- `src/format.rs`: formato `.asciiw` (descrito no topo do arquivo)
-- `src/convert.rs`: vídeo → `.asciiw`
-- `src/style.rs`: os métodos de conversão
-- `src/control.rs`: exibição em segundo plano (`start`, `stop`, `status`)
-- `src/memory.rs`: o que reabrir no `restore`
-- `src/autostart.rs`: início com a sessão (systemd ou XDG)
-- `src/guide.md`: texto do comando `guide`
-- `src/render.rs`: desenho das letras
+- `src/format.rs`: the `.asciiw` format (described at the top of the file)
+- `src/convert.rs`: video → `.asciiw`
+- `src/style.rs`: the conversion styles
+- `src/control.rs`: background playback (`start`, `stop`, `status`)
+- `src/memory.rs`: what `restore` should reopen
+- `src/autostart.rs`: starting with the session (systemd or XDG)
+- `src/guide.md`: text of the `guide` command
+- `src/render.rs`: character drawing
 - `src/wallpaper.rs`: Wayland
 
-## Limitações
+## Limitations
 
-- Escala fracionária: funciona, mas pode ficar levemente borrado.
-- Monitores girados: informe o tamanho com `--size`.
-- Em compositor sem systemd nem XDG autostart, ponha `kaban restore` no autostart dele.
-- A fonte é fixa (Liberation Mono Bold, embutida; licença em `assets/`).
+- Fractional scaling: works, but may be slightly blurry.
+- Rotated monitors: pass the size with `--size`.
+- On a compositor with neither systemd nor XDG autostart, put `kaban restore` in its own autostart.
+- The font is fixed (Liberation Mono Bold, embedded; license in `assets/`).
 
-## Licença
+## License
 
-[GPL-3.0](LICENSE). A fonte Liberation Mono, embutida no programa, tem licença própria (SIL OFL 1.1, em `assets/`).
+[GPL-3.0](LICENSE). The Liberation Mono font, embedded in the program, has its own license (SIL OFL 1.1, in `assets/`).

@@ -1,5 +1,5 @@
-//! Exibições em segundo plano. Cada `play` mantém travado um arquivo por monitor em
-//! $XDG_RUNTIME_DIR; a trava some com o processo, então nunca sobra registro falso.
+//! Background playback. Each `play` keeps one file per monitor locked in
+//! $XDG_RUNTIME_DIR; the lock goes away with the process, so no false record is ever left behind.
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-/// Nome usado quando o wallpaper vale para todos os monitores.
+/// Name used when the wallpaper applies to every monitor.
 pub const ALL: &str = "all";
 
 pub struct Running {
@@ -21,18 +21,18 @@ pub struct Running {
 }
 
 fn dir() -> Result<PathBuf> {
-    let base = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR não definido")?;
+    let base = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
     let dir = PathBuf::from(base).join("kaban");
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
 
 fn open(output: &str) -> Result<File> {
-    ensure!(!output.is_empty() && !output.contains('/') && !output.starts_with('.'), "monitor inválido: {output:?}");
+    ensure!(!output.is_empty() && !output.contains('/') && !output.starts_with('.'), "invalid monitor: {output:?}");
     Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir()?.join(output))?)
 }
 
-/// Registra este processo como dono do monitor enquanto o arquivo devolvido existir.
+/// Registers this process as the owner of the monitor for as long as the returned file exists.
 pub fn claim(outputs: &[String], wallpaper: &Path) -> Result<Vec<File>> {
     let all = [ALL.to_string()];
     let outputs = if outputs.is_empty() { &all[..] } else { outputs };
@@ -42,7 +42,7 @@ pub fn claim(outputs: &[String], wallpaper: &Path) -> Result<Vec<File>> {
         .map(|output| {
             let mut f = open(output)?;
             if flock(&f, FlockOperation::NonBlockingLockExclusive).is_err() {
-                bail!("já há um wallpaper em {output}; use `start` para substituir ou `stop` para tirar");
+                bail!("there is already a wallpaper on {output}; use `start` to replace it or `stop` to remove it");
             }
             f.set_len(0)?;
             write!(f, "{}\n{}", std::process::id(), wallpaper.display())?;
@@ -57,7 +57,7 @@ pub fn running() -> Result<Vec<Running>> {
         let output = entry?.file_name().to_string_lossy().into_owned();
         let mut f = open(&output)?;
         if flock(&f, FlockOperation::NonBlockingLockShared).is_ok() {
-            continue; // ninguém segura a trava: processo já terminou
+            continue; // nobody holds the lock: the process has already ended
         }
         let mut text = String::new();
         f.rewind()?;
@@ -72,20 +72,20 @@ pub fn running() -> Result<Vec<Running>> {
     Ok(list)
 }
 
-/// Um `start` nesses monitores tira o que está em `current`?
+/// Does a `start` on these monitors remove what is on `current`?
 pub fn replaces(outputs: &[String], current: &str) -> bool {
     outputs.is_empty() || current == ALL || outputs.iter().any(|o| o == current)
 }
 
-/// Encerra os wallpapers dos monitores que `which` escolher e espera saírem.
-/// Um processo pode ocupar vários monitores: nesse caso, todos eles são liberados.
+/// Ends the wallpapers on the monitors picked by `which` and waits for them to exit.
+/// A process may hold several monitors: in that case, all of them are released.
 pub fn stop(which: impl Fn(&str) -> bool) -> Result<Vec<Running>> {
     let mut targets = running()?;
     let pids: Vec<_> = targets.iter().filter(|r| which(&r.output)).map(|r| r.pid).collect();
     targets.retain(|r| pids.contains(&r.pid));
     for r in &targets {
         if let Some(pid) = Pid::from_raw(r.pid) {
-            // Um mesmo processo pode ocupar vários monitores: "não existe" é normal.
+            // One process may hold several monitors: "no such process" is normal.
             let _ = kill_process(pid, Signal::TERM);
         }
     }
@@ -100,7 +100,7 @@ pub fn stop(which: impl Fn(&str) -> bool) -> Result<Vec<Running>> {
     Ok(targets)
 }
 
-/// Inicia `play` desligado do terminal, no lugar do que estiver nesses monitores.
+/// Starts `play` detached from the terminal, replacing whatever is on these monitors.
 pub fn start(wallpaper: &Path, outputs: &[String]) -> Result<()> {
     stop(|o| replaces(outputs, o))?;
     let log = dir()?.with_extension("log");
@@ -110,7 +110,7 @@ pub fn start(wallpaper: &Path, outputs: &[String]) -> Result<()> {
         cmd.args(["-o", o]);
     });
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(File::create(&log)?);
-    // SAFETY: setsid é segura entre fork e exec.
+    // SAFETY: setsid is safe between fork and exec.
     unsafe {
         cmd.pre_exec(|| {
             rustix::process::setsid()?;
@@ -118,10 +118,10 @@ pub fn start(wallpaper: &Path, outputs: &[String]) -> Result<()> {
         });
     }
     let mut child = cmd.spawn()?;
-    // Dá tempo de um erro de início aparecer.
+    // Give a startup error time to show up.
     std::thread::sleep(Duration::from_millis(500));
     if child.try_wait()?.is_some() {
-        bail!("o wallpaper não iniciou: {}", std::fs::read_to_string(log)?.trim());
+        bail!("the wallpaper did not start: {}", std::fs::read_to_string(log)?.trim());
     }
     Ok(())
 }

@@ -15,22 +15,22 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 const EXAMPLES: &str = "\
-Exemplos:
-  kaban compare video.mp4 --at 5            # imagem com todos os métodos
+Examples:
+  kaban compare video.mp4 --at 5            # image with every style
   kaban convert video.mp4 -n hikari -s contour
   kaban start hikari -o DP-3
   kaban stop
 
-Agentes de IA: rodem `kaban guide` primeiro.";
+AI agents: run `kaban guide` first.";
 
-/// Converte vídeos e GIFs em ASCII e os exibe como wallpaper animado no Wayland.
+/// Converts videos and GIFs to ASCII and shows them as animated wallpapers on Wayland.
 ///
-/// O vídeo é convertido uma vez para um arquivo .asciiw, que guarda só caracteres e cores.
-/// Na exibição não há vídeo para decodificar, então quase não se gasta CPU nem memória de vídeo.
+/// The video is converted once into an .asciiw file, which stores only characters and colors.
+/// Playback has no video to decode, so it uses almost no CPU or video memory.
 #[derive(Parser)]
 #[command(version, after_help = EXAMPLES, disable_help_subcommand = true)]
 struct Cli {
-    /// Saída em JSON, para scripts e agentes de IA
+    /// JSON output, for scripts and AI agents
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -39,54 +39,54 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Mostra o guia completo de uso, escrito para agentes de IA
+    /// Show the full usage guide, written for AI agents
     Guide,
-    /// Salva uma imagem com o mesmo quadro em cada método, ao lado do original
-    #[command(after_help = "Exemplo:\n  kaban compare video.mp4 --at 5 -s contour,braille --cols 320,480,640 -o /tmp/comparacao.png")]
+    /// Save an image with the same frame in every style, next to the original
+    #[command(after_help = "Example:\n  kaban compare video.mp4 --at 5 -s contour,braille --cols 320,480,640 -o /tmp/comparison.png")]
     Compare(Box<convert::CompareOptions>),
-    /// Converte um vídeo ou GIF e o guarda na biblioteca
-    #[command(after_help = "Exemplos:\n  kaban convert video.mp4 -n hikari --style contour\n  kaban convert rato.gif --gain 1.5 --crop 1100x618+158+80\n  kaban convert video.mp4 -n teste --start 10 --duration 5 --mono '#33ff66'")]
+    /// Convert a video or GIF and store it in the library
+    #[command(after_help = "Examples:\n  kaban convert video.mp4 -n hikari --style contour\n  kaban convert mouse.gif --gain 1.5 --crop 1100x618+158+80\n  kaban convert video.mp4 -n test --start 10 --duration 5 --mono '#33ff66'")]
     Convert(Box<convert::Options>),
-    /// Exibe um wallpaper em segundo plano, no lugar do atual
-    #[command(after_help = "Exemplo:\n  kaban start hikari -o DP-3")]
+    /// Show a wallpaper in the background, replacing the current one
+    #[command(after_help = "Example:\n  kaban start hikari -o DP-3")]
     Start(Target),
-    /// Tira os wallpapers iniciados por este programa
+    /// Remove the wallpapers started by this program
     Stop {
-        /// Só o deste monitor (pode repetir) [padrão: todos]
+        /// Only the one on this monitor (repeatable) [default: all]
         #[arg(short, long = "output")]
         outputs: Vec<String>,
     },
-    /// Mostra o que está sendo exibido e onde
+    /// Show what is being displayed and where
     Status,
-    /// Exibe um wallpaper até ser interrompido, sem ir para segundo plano
+    /// Show a wallpaper until interrupted, without going to the background
     Play(Target),
-    /// Reabre os wallpapers do último `start`, como estavam antes de reiniciar
+    /// Reopen the wallpapers from the last `start`, as they were before a reboot
     Restore,
-    /// Faz os wallpapers voltarem sozinhos ao entrar na sessão
-    #[command(after_help = "Exemplo:\n  kaban autostart enable")]
+    /// Bring the wallpapers back automatically at login
+    #[command(after_help = "Example:\n  kaban autostart enable")]
     Autostart {
         #[command(subcommand)]
         action: Autostart,
     },
-    /// Lista os wallpapers da biblioteca
+    /// List the wallpapers in the library
     List,
-    /// Mostra os dados de um wallpaper
+    /// Show the details of a wallpaper
     Info {
-        /// Nome na biblioteca ou caminho de um .asciiw
+        /// Name in the library or path to an .asciiw file
         wallpaper: String,
     },
-    /// Lista os monitores, com o nome usado em --output
+    /// List the monitors, with the names used by --output
     Monitors,
-    /// Salva um quadro de um wallpaper como imagem
+    /// Save one frame of a wallpaper as an image
     Snapshot {
-        /// Nome na biblioteca ou caminho de um .asciiw
+        /// Name in the library or path to an .asciiw file
         wallpaper: String,
-        /// Imagem de saída, ex.: quadro.png
+        /// Output image, e.g. frame.png
         image: PathBuf,
-        /// Número do quadro, a partir de 0
+        /// Frame number, starting at 0
         #[arg(long, default_value_t = 0)]
         frame: u32,
-        /// Tamanho em pixels
+        /// Size in pixels
         #[arg(long, default_value = "1920x1080")]
         size: String,
     },
@@ -94,35 +94,35 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum Autostart {
-    /// Ativa o início com a sessão, para este executável
-    #[command(after_help = "Exemplo:\n  kaban autostart enable --provider xdg")]
+    /// Enable starting with the session, for this executable
+    #[command(after_help = "Example:\n  kaban autostart enable --provider xdg")]
     Enable {
-        /// Quem inicia [padrão: systemd, se ele controla a sessão gráfica; senão, xdg]
+        /// What starts it [default: systemd if it manages the graphical session, otherwise xdg]
         #[arg(long, value_enum)]
         provider: Option<autostart::Provider>,
     },
-    /// Desativa, sem tirar o que está na tela
+    /// Disable it, without removing what is on screen
     Disable,
-    /// Mostra se está ativo e o que será reaberto
+    /// Show whether it is enabled and what will be reopened
     Status,
 }
 
 #[derive(clap::Args)]
 struct Target {
-    /// Nome na biblioteca ou caminho de um .asciiw
+    /// Name in the library or path to an .asciiw file
     wallpaper: String,
-    /// Monitor, ex.: DP-3 (pode repetir; veja `monitors`) [padrão: todos]
+    /// Monitor, e.g. DP-3 (repeatable; see `monitors`) [default: all]
     #[arg(short, long = "output")]
     outputs: Vec<String>,
 }
 
-/// Pasta do padrão XDG: a da variável ou, sem ela, `default` dentro da home.
+/// XDG base directory: the one in the variable or, without it, `default` inside the home.
 fn xdg_dir(var: &str, default: &str) -> Result<PathBuf> {
     std::env::var_os(var)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(default)))
-        .context("HOME não definido")
+        .context("HOME is not set")
 }
 
 fn library() -> Result<PathBuf> {
@@ -130,7 +130,7 @@ fn library() -> Result<PathBuf> {
 }
 
 fn in_library(name: &str) -> Result<PathBuf> {
-    ensure!(!name.is_empty() && !name.starts_with('.') && !name.contains('/'), "nome inválido: {name:?}");
+    ensure!(!name.is_empty() && !name.starts_with('.') && !name.contains('/'), "invalid name: {name:?}");
     Ok(library()?.join(format!("{name}.asciiw")))
 }
 
@@ -141,7 +141,7 @@ fn resolve(wallpaper: &str) -> Result<PathBuf> {
     }
     let names: Vec<_> = library_files()?.iter().map(|p| name(p)).collect();
     let path = in_library(wallpaper).ok().filter(|p| p.is_file());
-    path.with_context(|| format!("wallpaper {wallpaper:?} não encontrado; na biblioteca: [{}]. Crie com `convert`", names.join(", ")))
+    path.with_context(|| format!("wallpaper {wallpaper:?} not found; in the library: [{}]. Create one with `convert`", names.join(", ")))
 }
 
 fn library_files() -> Result<Vec<PathBuf>> {
@@ -165,9 +165,9 @@ fn describe(path: &Path) -> Result<Value> {
 
 fn snapshot(wallpaper: &Path, output: &Path, frame: u32, size: &str) -> Result<()> {
     let parse = || size.split_once('x').and_then(|(w, h)| Some((w.parse::<u16>().ok()? as usize, h.parse::<u16>().ok()? as usize)));
-    let (w, h) = parse().context("use --size LARGURAxALTURA")?;
+    let (w, h) = parse().context("use --size WIDTHxHEIGHT")?;
     let mut reader = Reader::open(wallpaper)?;
-    ensure!(frame < reader.header.frames, "o wallpaper tem {} quadros", reader.header.frames);
+    ensure!(frame < reader.header.frames, "the wallpaper has {} frames", reader.header.frames);
     let mut cells = vec![Cell::default(); reader.header.cells()];
     for _ in 0..=frame {
         reader.next_frame(&mut cells)?;
@@ -181,7 +181,7 @@ fn check_outputs(outputs: &[String]) -> Result<()> {
     let monitors = wallpaper::monitors()?;
     let names: Vec<_> = monitors.iter().map(|m| m.name.as_str()).collect();
     for o in outputs {
-        ensure!(names.contains(&o.as_str()), "monitor {o:?} não encontrado; disponíveis: {}", names.join(", "));
+        ensure!(names.contains(&o.as_str()), "monitor {o:?} not found; available: {}", names.join(", "));
     }
     Ok(())
 }
@@ -191,7 +191,7 @@ fn status() -> Result<Value> {
     Ok(list.iter().map(|r| json!({"output": r.output, "name": name(&r.wallpaper), "path": r.wallpaper, "pid": r.pid})).collect())
 }
 
-/// Só dá erro se nada abriu: com erro, o systemd encerraria também os que abriram.
+/// Fails only if nothing opened: on an error, systemd would also kill the ones that did open.
 fn restore() -> Result<Value> {
     let entries = memory::load()?;
     let mut failed = Vec::new();
@@ -199,11 +199,11 @@ fn restore() -> Result<Value> {
         let outputs = if e.outputs.iter().any(|o| o == control::ALL) { &[][..] } else { &e.outputs[..] };
         let opened = Reader::open(&e.wallpaper).and_then(|_| control::start(&e.wallpaper, outputs));
         if let Err(err) = opened {
-            failed.push(format!("{} em {}: {err:#}", e.wallpaper.display(), e.outputs.join(", ")));
+            failed.push(format!("{} on {}: {err:#}", e.wallpaper.display(), e.outputs.join(", ")));
         }
     }
-    ensure!(failed.is_empty() || failed.len() < entries.len(), "nenhum wallpaper reaberto; escolha outro com `start`. {}", failed.join("; "));
-    failed.iter().for_each(|f| eprintln!("aviso: {f}"));
+    ensure!(failed.is_empty() || failed.len() < entries.len(), "no wallpaper was reopened; pick another one with `start`. {}", failed.join("; "));
+    failed.iter().for_each(|f| eprintln!("warning: {f}"));
     status()
 }
 
@@ -221,7 +221,7 @@ fn run(command: Cmd) -> Result<Value> {
             let output = match (&o.output, &o.name) {
                 (Some(p), _) => p.clone(),
                 (None, name) => {
-                    let stem = o.input.file_stem().context("entrada sem nome")?.to_string_lossy();
+                    let stem = o.input.file_stem().context("the input has no file name")?.to_string_lossy();
                     std::fs::create_dir_all(library()?)?;
                     in_library(name.as_deref().unwrap_or(&stem))?
                 }
@@ -271,10 +271,10 @@ fn run(command: Cmd) -> Result<Value> {
     })
 }
 
-/// Versão para pessoas: uma linha por item, `campo: valor`.
+/// Version for people: one line per item, `field: value`.
 fn text(v: &Value) -> String {
     match v {
-        Value::Array(items) if items.is_empty() => "(nenhum)".into(),
+        Value::Array(items) if items.is_empty() => "(none)".into(),
         Value::Array(items) => items.iter().map(text).collect::<Vec<_>>().join("\n"),
         Value::Object(fields) => fields.iter().map(|(k, v)| format!("{k}: {}", plain(v))).collect::<Vec<_>>().join("  "),
         v => plain(v),
@@ -284,7 +284,7 @@ fn text(v: &Value) -> String {
 fn plain(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Array(items) if items.is_empty() => "(nenhum)".into(),
+        Value::Array(items) if items.is_empty() => "(none)".into(),
         Value::Array(items) => items.iter().map(plain).collect::<Vec<_>>().join(", "),
         Value::Object(_) => format!("[{}]", text(v)),
         v => v.to_string(),
@@ -301,7 +301,7 @@ fn main() -> std::process::ExitCode {
             if cli.json {
                 eprintln!("{}", json!({"error": format!("{e:#}")}));
             } else {
-                eprintln!("erro: {e:#}");
+                eprintln!("error: {e:#}");
             }
             return std::process::ExitCode::FAILURE;
         }

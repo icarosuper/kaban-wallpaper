@@ -1,30 +1,30 @@
 # TODO
 
-- [ ] Publicar: tornar o repositório público e enviar a tag `v0.1.0`. O `install.sh` só funciona depois disso.
-- [ ] `kaban-wallpaper-bin` no AUR, com o binário da release.
-- [ ] Imagens de exemplo sem direitos autorais.
-- [ ] Testar em outros compositores (Hyprland, Sway, KDE). Até agora, só niri.
-- [ ] Comparar com o [mojie](https://github.com/notwld/mojie), que tem proposta parecida.
-- [ ] Verificar se o comando `kaban` conflita com o [kaban-board](https://github.com/kaban-board/kaban).
-- [ ] Braille em 480 colunas e 1080p mostra linhas horizontais: a célula tem 5 pixels para 4 fileiras de pontos.
-- [ ] Monitores girados e escala fracionária. Fazer depois de publicar, com os testes em outros compositores. O mojie usa
-  `wp_viewporter`, que deixa o compositor ajustar o tamanho, mas pode borrar as letras.
+- [ ] Publish: make the repository public and push the `v0.1.0` tag. `install.sh` only works after that.
+- [ ] `kaban-wallpaper-bin` on the AUR, with the release binary.
+- [ ] Copyright-free sample images.
+- [ ] Test on other compositors (Hyprland, Sway, KDE). So far, only niri.
+- [ ] Compare with [mojie](https://github.com/notwld/mojie), which has a similar goal.
+- [ ] Check whether the `kaban` command conflicts with [kaban-board](https://github.com/kaban-board/kaban).
+- [ ] Braille at 480 columns and 1080p shows horizontal lines: the cell has 5 pixels for 4 rows of dots.
+- [ ] Rotated monitors and fractional scaling. Do it after publishing, along with the tests on other compositors. mojie uses
+  `wp_viewporter`, which lets the compositor adjust the size but may blur the characters.
 
-## Para ponderar
+## To consider
 
-- [ ] Interpolar quadros para passar do fps original, útil só em vídeos e GIFs de fps baixo (10 a 15). O `minterpolate` do
-  ffmpeg funciona, mas levou 1min11 para 6 s em 1080p, de 30 para 60 fps, e pode deformar traços (qualidade não avaliada).
-  Dá para fazer hoje sem mudar o kaban, interpolando no ffmpeg antes do `convert`.
-- [ ] Desenhar na GPU como opção, desligada por padrão. Primeiro passo: medir o kaban atual em 4K a 60 fps, porque em 1080p
-  ele gasta só 1,4 a 2% de um núcleo. Só valeria para 4K, muitos monitores a 60 fps ou efeitos de tela inteira (brilho,
-  transições). Custos: VRAM no processo (76 MB no asciimural, com três telas), dois desenhos que precisam dar a mesma
-  imagem e drivers carregados do sistema, o que complica o binário estático.
-- [ ] Remover contornos isolados: manter só traços com ao menos dois vizinhos alinhados, como o glyphcast. É barato, mas só
-  afeta `contour` e `lines`. Fazer se aparecer sujeira nesses estilos.
-- [ ] Lista com troca automática. Hoje dá para fazer com um timer chamando `kaban start`; só colocar no programa se pedirem.
-- [ ] Cores do tema: aproximar cada cor da paleta do sistema (a do DMS, por exemplo). A cor fica gravada na conversão, então
-  trocar de tema exige converter de novo.
-- [ ] Escolher a letra pelo formato (`--style shape`), comparando regiões da célula com o desenho de cada letra
-  ([explicação](https://alexharri.com/blog/ascii-rendering)). Trabalhoso, e o braille já resolve bem o detalhe fino.
-- [ ] Transição entre wallpapers, com as letras embaralhando até formar a nova imagem. Bonita, mas dura um segundo e complica
-  a troca, que hoje é só fechar um processo e abrir outro.
+- [ ] Interpolate frames to go beyond the original fps, useful only for low-fps videos and GIFs (10 to 15). ffmpeg's
+  `minterpolate` works, but took 1min11 for 6 s at 1080p, from 30 to 60 fps, and may distort lines (quality not evaluated).
+  It can be done today without changing kaban, by interpolating in ffmpeg before `convert`.
+- [ ] Draw on the GPU as an option, off by default. First step: measure the current kaban at 4K and 60 fps, because at 1080p
+  it uses only 1.4 to 2% of one core. It would only pay off for 4K, many monitors at 60 fps or full-screen effects (glow,
+  transitions). Costs: VRAM in the process (76 MB in asciimural, with three screens), two renderers that must produce the same
+  image, and drivers loaded from the system, which complicates the static binary.
+- [ ] Remove isolated outlines: keep only strokes with at least two aligned neighbors, like glyphcast. It is cheap, but only
+  affects `contour` and `lines`. Do it if noise shows up in those styles.
+- [ ] Playlist with automatic switching. Today a timer calling `kaban start` can do it; only add it to the program if people ask.
+- [ ] Theme colors: map each color to the closest one in the system palette (DMS's, for example). The color is baked in during
+  conversion, so changing themes requires converting again.
+- [ ] Pick the character by shape (`--style shape`), comparing regions of the cell with the drawing of each character
+  ([explanation](https://alexharri.com/blog/ascii-rendering)). Laborious, and braille already handles fine detail well.
+- [ ] Transition between wallpapers, with the characters scrambling until they form the new image. Pretty, but it lasts one second and
+  complicates switching, which today is just closing one process and opening another.

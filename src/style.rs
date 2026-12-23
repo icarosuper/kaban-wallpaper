@@ -1,4 +1,4 @@
-//! Os métodos de conversão: escolhem o caractere e a cor de cada célula.
+//! The conversion styles: they pick the character and color of each cell.
 
 use crate::format::Cell;
 use crate::render::{ink, rgb565};
@@ -7,64 +7,64 @@ use clap::{Args, ValueEnum};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Style {
-    /// Clássico: quanto mais claro, mais cheio o caractere
+    /// Classic: the brighter the area, the fuller the character
     Brightness,
-    /// Contornos em | / - \ _ sobre o preenchimento por brilho escurecido
+    /// Outlines in | / - \ _ over a darkened brightness fill
     Contour,
-    /// Só os contornos, sem preenchimento
+    /// Outlines only, no fill
     Lines,
-    /// Blocos ░▒▓█
+    /// Blocks ░▒▓█
     Blocks,
-    /// Pontos braille: 8 por caractere, o mais detalhado
+    /// Braille dots: 8 per character, the most detailed
     Braille,
 }
 
-/// Ajustes de aparência, comuns a `convert` e `compare`.
+/// Appearance settings, shared by `convert` and `compare`.
 #[derive(Args, Clone)]
 pub struct Look {
-    /// Tamanho da tela em pixels, ex.: 1920x1080 [padrão: o do maior monitor]
+    /// Screen size in pixels, e.g. 1920x1080 [default: the largest monitor's]
     #[arg(long, value_parser = parse_size)]
     pub size: Option<(u32, u32)>,
-    /// O que fazer se a proporção do vídeo for diferente da tela
+    /// What to do when the video's aspect ratio differs from the screen's
     #[arg(long, value_enum, default_value_t = Fit::Cover)]
     pub fit: Fit,
-    /// Recorte do original: LARGURAxALTURA+X+Y
+    /// Crop of the original: WIDTHxHEIGHT+X+Y
     #[arg(long, value_parser = parse_crop)]
     pub crop: Option<Crop>,
-    /// Clareia a imagem (1 = original); soma-se ao tom automático
+    /// Brightens the image (1 = original); applied on top of the automatic tone
     #[arg(long, default_value_t = 1.0)]
     pub gain: f32,
-    /// Menor clareia os tons médios, maior os escurece, ex.: 1.6 [padrão: automático, conforme o vídeo]
+    /// Lower brightens the midtones, higher darkens them, e.g. 1.6 [default: automatic, based on the video]
     #[arg(long)]
     pub contrast: Option<f32>,
-    /// Realce dos traços (0 = desligado)
+    /// Line sharpening (0 = off)
     #[arg(long, default_value_t = 1.0, value_parser = parse_sharpen)]
     pub sharpen: f32,
-    /// Contraste mínimo para virar contorno; menor = mais linhas (contour e lines)
+    /// Minimum contrast to become an outline; lower = more lines (contour and lines)
     #[arg(long, default_value_t = 0.1)]
     pub edge: f32,
-    /// Caracteres do preenchimento, em qualquer ordem: o programa mede quanto cada um preenche
+    /// Fill characters, in any order: the program measures how much each one fills
     #[arg(long)]
     ramp: Option<String>,
-    /// Usa uma cor só, ex.: "#33ff66"
+    /// Use a single color, e.g. "#33ff66"
     #[arg(long, value_parser = parse_color)]
     mono: Option<[u8; 3]>,
-    /// Cor de fundo
+    /// Background color
     #[arg(long, default_value = "#000000", value_parser = parse_color)]
     pub background: [u8; 3],
-    /// Quanto da cor aparece atrás das letras, de 0 a 1 [padrão: 0.3; 0 em `lines` e com --mono]
+    /// How much of the color shows behind the characters, from 0 to 1 [default: 0.3; 0 in `lines` and with --mono]
     #[arg(long, value_parser = parse_unit)]
     bg: Option<f32>,
-    /// Ignora variações de cor até este valor (0 a 255); reduz tremulação e uso de CPU
+    /// Ignore color changes up to this value (0 to 255); reduces flicker and CPU usage
     #[arg(long, default_value_t = 8)]
     smooth: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Fit {
-    /// Preenche a tela, cortando as sobras do vídeo
+    /// Fill the screen, cropping what is left over from the video
     Cover,
-    /// Mostra o vídeo inteiro, com margens
+    /// Show the whole video, with margins
     Contain,
 }
 
@@ -80,21 +80,21 @@ fn parse_crop(s: &str) -> Result<Crop, String> {
     let n: Vec<u32> = s.split(['x', '+']).map(str::parse).collect::<Result<_, _>>().map_err(|e: std::num::ParseIntError| e.to_string())?;
     match n[..] {
         [w, h, x, y] if w > 0 && h > 0 => Ok(Crop { w, h, x, y }),
-        _ => Err("use LARGURAxALTURA+X+Y".into()),
+        _ => Err("use WIDTHxHEIGHT+X+Y".into()),
     }
 }
 
 fn parse_size(s: &str) -> Result<(u32, u32), String> {
     let parse = || s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-    parse().filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h)).ok_or("use LARGURAxALTURA, de 64 a 16384".into())
+    parse().filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h)).ok_or("use WIDTHxHEIGHT, from 64 to 16384".into())
 }
 
 fn parse_sharpen(s: &str) -> Result<f32, String> {
-    s.parse().ok().filter(|v| (0.0..=5.0).contains(v)).ok_or("use um valor de 0 a 5".into())
+    s.parse().ok().filter(|v| (0.0..=5.0).contains(v)).ok_or("use a value from 0 to 5".into())
 }
 
 fn parse_unit(s: &str) -> Result<f32, String> {
-    s.parse().ok().filter(|v| (0.0..=1.0).contains(v)).ok_or("use um valor de 0 a 1".into())
+    s.parse().ok().filter(|v| (0.0..=1.0).contains(v)).ok_or("use a value from 0 to 1".into())
 }
 
 fn parse_color(s: &str) -> Result<[u8; 3], String> {
@@ -104,17 +104,17 @@ fn parse_color(s: &str) -> Result<[u8; 3], String> {
     Ok([r, g, b])
 }
 
-/// Contornos, na ordem em que entram na lista de caracteres.
+/// Outlines, in the order they enter the character list.
 const EDGES: [char; 5] = ['|', '/', '-', '\\', '_'];
-/// Brilho do preenchimento sob os contornos (×256).
+/// Brightness of the fill under the outlines (×256).
 const FILL_UNDER_CONTOUR: u32 = 180;
-/// Matriz de Bayer 2×4 para os pontos braille, em 1/16.
+/// 2×4 Bayer matrix for the braille dots, in 1/16.
 const DITHER: [[f32; 2]; 4] = [[1.0, 9.0], [13.0, 5.0], [3.0, 11.0], [15.0, 7.0]];
-/// Bit de cada ponto braille, por linha e coluna.
+/// Bit of each braille dot, by row and column.
 pub const BRAILLE_BITS: [[u8; 2]; 4] = [[0, 3], [1, 4], [2, 5], [6, 7]];
 
 impl Style {
-    /// Amostras de imagem por célula (largura, altura).
+    /// Image samples per cell (width, height).
     pub fn samples(self) -> (usize, usize) {
         match self {
             Style::Brightness | Style::Blocks => (1, 1),
@@ -136,15 +136,15 @@ impl Style {
 }
 
 impl Look {
-    /// Valor de `Header::tint`.
+    /// Value of `Header::tint`.
     pub fn tint(&self, style: Style) -> u8 {
-        // Em `lines` o fundo vazio é o estilo; com uma cor só, o fundo ficaria todo igual.
+        // In `lines` the empty background is the style; with a single color, the background would be all the same.
         let default = if style == Style::Lines || self.mono.is_some() { 0.0 } else { 0.3 };
         (self.bg.unwrap_or(default) * 255.0).round() as u8
     }
 }
 
-/// Como o brilho do vídeo (0 a 255) vira tom.
+/// How the video's brightness (0 to 255) becomes tone.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tone {
     pub black: f32,
@@ -153,15 +153,15 @@ pub struct Tone {
 }
 
 impl Tone {
-    /// Contraste máximo do modo automático e o usado quando não há o que medir.
+    /// Maximum contrast in automatic mode, also used when there is nothing to measure.
     const CONTRAST: f32 = 1.6;
 
     pub fn manual(contrast: f32) -> Self {
         Self { black: 0.0, white: 255.0, contrast }
     }
 
-    /// Clareia vídeos escuros até o brilho mediano chegar a um tom médio. Os claros ficam como estão:
-    /// esticar o contraste deles apagaria as partes escuras. `histogram` conta os pixels de cada brilho.
+    /// Brightens dark videos until the median brightness reaches a midtone. Bright ones stay as they are:
+    /// stretching their contrast would wipe out the dark parts. `histogram` counts the pixels at each brightness.
     pub fn auto(histogram: &[u64; 256]) -> Self {
         let total: u64 = histogram.iter().sum();
         let at = |q: f64| {
@@ -186,22 +186,22 @@ impl Tone {
 pub struct Mapper {
     style: Style,
     cols: usize,
-    /// Tom de saída (0 a 1) para cada brilho.
+    /// Output tone (0 to 1) for each brightness.
     tone: [f32; 256],
-    /// Fator de cor (×256) conforme o canal mais forte: clareia sem estourar nem mudar o tom.
+    /// Color factor (×256) based on the strongest channel: brightens without clipping or shifting the hue.
     boost: [u32; 256],
-    /// Caracteres que não desenham nada nem precisam de cor.
+    /// Characters that draw nothing and need no color.
     blank: Vec<bool>,
-    /// Caractere do preenchimento para cada brilho.
+    /// Fill character for each brightness.
     fill: [u8; 256],
-    /// Posição do primeiro contorno na lista de caracteres.
+    /// Position of the first outline in the character list.
     first_edge: usize,
     mono: Option<[u8; 3]>,
     smooth: u8,
     edge: f32,
-    /// Cor de origem usada em cada célula, para a suavização.
+    /// Source color used in each cell, for smoothing.
     last: Vec<[u8; 3]>,
-    /// Contorno ou desenho braille de cada célula.
+    /// Outline or braille pattern of each cell.
     shape: Vec<Option<u8>>,
     pub cells: Vec<Cell>,
 }
@@ -215,7 +215,7 @@ impl Mapper {
         };
         let level = |v: usize| tone.level(v, look.gain);
         let tone = std::array::from_fn(|v| level(v).powf(tone.contrast));
-        // O caractere cuja tinta mais se aproxima do tom.
+        // The character whose ink is closest to the tone.
         let ink = ink(&glyphs[..first_edge], cell)?;
         let nearest = |t: f32| (0..first_edge).min_by(|&a, &b| (ink[a] - t).abs().total_cmp(&(ink[b] - t).abs())).unwrap_or(0);
         let tinted = look.tint(style) > 0;
@@ -225,7 +225,7 @@ impl Mapper {
             fill: tone.map(|t| nearest(t) as u8),
             first_edge,
             tone,
-            // O expoente < 1 compensa o fundo que aparece entre as letras.
+            // The exponent < 1 compensates for the background showing between the characters.
             boost: std::array::from_fn(|v| (level(v.max(1)).powf(0.7) * 255.0 / v.max(1) as f32 * 256.0) as u32),
             blank: glyphs.iter().map(|&c| !tinted && (c.is_whitespace() || c == '\u{2800}')).collect(),
             mono: look.mono,
@@ -237,7 +237,7 @@ impl Mapper {
         })
     }
 
-    /// Atualiza `cells` a partir de uma imagem RGB com `samples()` pixels por célula.
+    /// Updates `cells` from an RGB image with `samples()` pixels per cell.
     pub fn frame(&mut self, rgb: &[u8]) {
         let (sx, sy) = self.style.samples();
         let width = self.cols * sx;
@@ -271,12 +271,12 @@ impl Mapper {
     }
 
     fn cell(&self, rgb: [u8; 3], shape: Option<u8>) -> Cell {
-        // Brilho pelo canal mais forte, para cores saturadas não sumirem.
+        // Brightness from the strongest channel, so saturated colors do not vanish.
         let max = rgb[0].max(rgb[1]).max(rgb[2]);
         let fill = self.fill[max as usize] as usize;
         let (glyph, strength) = match (self.style, shape) {
             (Style::Braille, Some(dots)) => (dots as usize, self.boost[max as usize]),
-            // Contorno na cor local, no brilho máximo: linhas escuras sumiriam no fundo.
+            // Outline in the local color, at full brightness: dark lines would vanish into the background.
             (_, Some(edge)) => (self.first_edge + edge as usize, 255 * 256 / max.max(1) as u32),
             (Style::Contour, None) => (fill, self.boost[max as usize] * FILL_UNDER_CONTOUR >> 8),
             _ => (fill, self.boost[max as usize]),
@@ -293,7 +293,7 @@ impl Mapper {
         Cell { glyph: glyph as u16, color: rgb565(r, g, b) }
     }
 
-    /// Acende os pontos por pontilhamento; `old` dá inércia, para não cintilar.
+    /// Lights the dots by dithering; `old` adds inertia, to avoid flicker.
     fn dots(&self, old: u8, pixel: impl Fn(usize, usize) -> [u8; 3]) -> u8 {
         let mut out = 0;
         for (y, row) in BRAILLE_BITS.iter().enumerate() {
@@ -309,19 +309,19 @@ impl Mapper {
         out
     }
 
-    /// Contorno de cada célula, pela direção dominante do gradiente (Sobel).
+    /// Outline of each cell, from the dominant gradient direction (Sobel).
     fn edges(&self, rgb: &[u8]) -> Vec<Option<u8>> {
         let (sx, sy) = self.style.samples();
         let (w, h) = (self.cols * sx, self.cells.len() / self.cols * sy);
         let luma: Vec<f32> = rgb.chunks_exact(3).map(|p| (p[0] as f32 * 0.299 + p[1] as f32 * 0.587 + p[2] as f32 * 0.114) / 255.0).collect();
 
-        /// Soma dos produtos do gradiente: lados opostos de um traço fino não se cancelam.
+        /// Sum of gradient products: opposite sides of a thin line do not cancel out.
         #[derive(Clone, Copy, Default)]
         struct Tensor {
             xx: f32,
             yy: f32,
             xy: f32,
-            /// Altura média do contorno na célula, ponderada pela força.
+            /// Mean height of the outline in the cell, weighted by strength.
             y: f32,
         }
         let mut cells = vec![Tensor::default(); self.cells.len()];
@@ -344,17 +344,17 @@ impl Mapper {
             .map(|i| {
                 let t = &cells[i];
                 let f = force(t);
-                // Um contorno que já existe só some com folga, para não piscar.
+                // An existing outline only goes away with some slack, to avoid blinking.
                 let min = self.edge * if self.shape[i].is_some() { 0.75 } else { 1.0 };
                 let coherence = ((t.xx - t.yy).powi(2) + 4.0 * t.xy * t.xy).sqrt() / (t.xx + t.yy).max(1e-9);
                 if f < min || coherence < 0.35 {
                     return None;
                 }
-                // Ângulo do gradiente em passos de 45°: 0 → linha vertical, 2 → horizontal.
+                // Gradient angle in 45° steps: 0 → vertical line, 2 → horizontal.
                 let angle = 0.5 * (2.0 * t.xy).atan2(t.xx - t.yy);
                 let step = (angle / std::f32::consts::FRAC_PI_4).round() as i32;
                 let step = step.rem_euclid(4);
-                // Afina: fica só a célula mais forte na direção do gradiente.
+                // Thinning: only the strongest cell along the gradient direction remains.
                 let (dx, dy) = [(1, 0), (1, 1), (0, 1), (-1, 1)][step as usize];
                 let (col, row) = ((i % self.cols) as i32, (i / self.cols) as i32);
                 let neighbor = |s: i32| {
@@ -384,10 +384,10 @@ mod tests {
     }
 
     fn look() -> Look {
-        Cli::parse_from(["teste"]).look
+        Cli::parse_from(["test"]).look
     }
 
-    /// Converte uma imagem em tons de cinza definida por `f(x, y)`, em amostras.
+    /// Converts a grayscale image defined by `f(x, y)`, in samples.
     fn convert(style: Style, cols: usize, rows: usize, f: impl Fn(usize, usize) -> u8) -> Vec<char> {
         let (sx, sy) = style.samples();
         let rgb: Vec<u8> = (0..rows * sy).flat_map(|y| (0..cols * sx).map(move |x| (x, y))).flat_map(|(x, y)| [f(x, y); 3]).collect();
@@ -398,16 +398,16 @@ mod tests {
     }
 
     #[test]
-    fn le_recorte_e_cor() {
+    fn parses_crop_and_color() {
         assert_eq!(parse_crop("1100x618+158+80"), Ok(Crop { w: 1100, h: 618, x: 158, y: 80 }));
         assert!(parse_crop("10x10").is_err());
         assert!(parse_crop("0x10+0+0").is_err());
         assert_eq!(parse_color("#33ff66"), Ok([0x33, 0xff, 0x66]));
-        assert!(parse_color("verde").is_err());
+        assert!(parse_color("green").is_err());
     }
 
     #[test]
-    fn brilho_e_braille_vao_do_vazio_ao_cheio() {
+    fn brightness_and_braille_go_from_empty_to_full() {
         for (style, empty, full) in [(Style::Brightness, ' ', '@'), (Style::Blocks, ' ', '█'), (Style::Braille, '\u{2800}', '\u{28ff}')] {
             assert!(convert(style, 4, 4, |_, _| 0).iter().all(|&c| c == empty), "{style:?}");
             assert!(convert(style, 4, 4, |_, _| 255).iter().all(|&c| c == full), "{style:?}");
@@ -415,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn contorno_segue_a_direcao_da_borda() {
+    fn outline_follows_the_edge_direction() {
         let only = |f: &dyn Fn(usize, usize) -> bool| {
             let mut c = convert(Style::Lines, 12, 9, |x, y| if f(x, y) { 255 } else { 0 });
             c.retain(|&c| c != ' ');
@@ -432,24 +432,24 @@ mod tests {
     }
 
     #[test]
-    fn tom_automatico_clareia_so_o_que_e_escuro() {
+    fn automatic_tone_brightens_only_what_is_dark() {
         let video = |levels: &[usize]| {
             let mut h = [0; 256];
             levels.iter().for_each(|&v| h[v] += 100);
             Tone::auto(&h)
         };
         assert_eq!(video(&[]), Tone::manual(1.6));
-        assert_eq!(video(&[100, 230, 255]), Tone::manual(1.6), "claro: não mexe");
+        assert_eq!(video(&[100, 230, 255]), Tone::manual(1.6), "bright: left alone");
         let dark = video(&[2, 40, 250]);
         assert!(dark.contrast == 0.6 && dark.black <= 16.0 && dark.white == 250.0, "{dark:?}");
-        // Um vídeo todo preto não pode virar cinza nem dividir por zero.
+        // An all-black video must not turn gray or divide by zero.
         let black = video(&[0]);
         assert_eq!(black.level(0, 1.0), 0.0);
         assert!(black.white > black.black);
     }
 
     #[test]
-    fn ordem_dos_caracteres_nao_importa() {
+    fn character_order_does_not_matter() {
         let fill = |ramp: &str| {
             let look = Look { ramp: Some(ramp.into()), ..look() };
             let glyphs = Style::Brightness.glyphs(&look);
@@ -462,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn fundo_colorido_por_padrao_menos_em_lines_e_mono() {
+    fn tinted_background_by_default_except_lines_and_mono() {
         assert_eq!(look().tint(Style::Braille), 77);
         assert_eq!(look().tint(Style::Lines), 0);
         assert_eq!(Look { mono: Some([1, 2, 3]), ..look() }.tint(Style::Braille), 0);

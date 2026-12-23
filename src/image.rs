@@ -1,4 +1,4 @@
-//! Imagem XRGB8888 em memória, salva pelo ffmpeg.
+//! In-memory XRGB8888 image, saved by ffmpeg.
 
 use crate::format::{Cell, Header};
 use crate::render::Renderer;
@@ -22,7 +22,7 @@ impl Image {
         Self { px: rgb.chunks_exact(3).map(|p| u32::from_be_bytes([0, p[0], p[1], p[2]])).collect(), w, h }
     }
 
-    /// Uma linha de texto branco centralizada.
+    /// A single centered line of white text.
     pub fn text(text: &str, w: usize, h: usize) -> Result<Self> {
         let glyphs: Vec<char> = text.chars().collect();
         let cells: Vec<Cell> = (0..glyphs.len() as u16).map(|glyph| Cell { glyph, color: u16::MAX }).collect();
@@ -46,8 +46,8 @@ pub fn save(img: &Image, path: &Path) -> Result<()> {
         .arg(path)
         .stdin(Stdio::piped())
         .spawn()
-        .context("executando ffmpeg")?;
-    let written = child.stdin.take().context("entrada do ffmpeg")?.write_all(&bytes);
-    ensure!(child.wait()?.success(), "o ffmpeg não conseguiu salvar {}", path.display());
-    written.context("enviando a imagem ao ffmpeg")
+        .context("running ffmpeg")?;
+    let written = child.stdin.take().context("ffmpeg input")?.write_all(&bytes);
+    ensure!(child.wait()?.success(), "ffmpeg could not save {}", path.display());
+    written.context("sending the image to ffmpeg")
 }

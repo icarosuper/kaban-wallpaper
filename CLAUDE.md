@@ -1,79 +1,80 @@
 # Kaban
 
-CLI em Rust que converte vídeos e GIFs em ASCII colorido e os exibe como wallpaper animado no Wayland.
-Repositório `kaban-wallpaper`, comando `kaban` (personagem de Kemono Friends).
+Rust CLI that converts videos and GIFs into colored ASCII and shows them as animated wallpapers on Wayland.
+Repository `kaban-wallpaper`, command `kaban` (a Kemono Friends character).
 
-- **Como usar o programa:** rode `kaban guide` (texto em `src/guide.md`). Não repita esse conteúdo aqui.
-- **Por que as coisas são assim:** `docs/decisoes.md`. Leia antes de mudar formato, desenho ou Wayland.
-- **O que já foi medido para gastar menos:** `docs/otimizacao.md`. Leia antes de tentar otimizar; anote cada teste novo,
-  mesmo os que não derem certo.
-- **O que falta:** `TODO.md`.
+- **How to use the program:** run `kaban guide` (text in `src/guide.md`). Do not repeat that content here.
+- **Why things are the way they are:** `docs/decisions.md`. Read it before changing the format, drawing or Wayland code.
+- **What has been measured to use fewer resources:** `docs/optimization.md`. Read it before trying to optimize; write down
+  every new test, even the ones that did not work.
+- **What is left to do:** `TODO.md`.
 
-## Comandos
+## Commands
 
 ```sh
-cargo test                # rápido, não precisa de Wayland nem de ffmpeg
-cargo build --release     # medir desempenho só com --release
-cargo fmt                 # antes de commitar (precisa de `rustup component add rustfmt`)
-cargo install --path .    # atualiza o `kaban` do sistema
+cargo test                # fast, needs neither Wayland nor ffmpeg
+cargo build --release     # only measure performance with --release
+cargo fmt                 # before committing (needs `rustup component add rustfmt`)
+cargo install --path .    # updates the system's `kaban`
 ```
 
 ## Release
 
-Suba a versão no `Cargo.toml`, commite e envie a tag `vX.Y.Z` igual a ela. O `.github/workflows/release.yml` testa,
-compila com musl (binário estático) e publica. `scripts/package.sh` monta o pacote. O `install.sh` depende dos nomes
-`kaban-linux-ARQUITETURA.tar.gz` e `.sha256`: não mude um sem o outro.
+Bump the version in `Cargo.toml`, commit and push the matching `vX.Y.Z` tag. `.github/workflows/release.yml` tests,
+builds with musl (static binary) and publishes. `scripts/package.sh` builds the package. `install.sh` depends on the names
+`kaban-linux-ARCH.tar.gz` and `.sha256`: do not change one without the other.
 
-## Mapa
+## Map
 
-| Arquivo | Responsabilidade |
+| File | Responsibility |
 |---|---|
-| `src/main.rs` | CLI: comandos, biblioteca, saída em texto e JSON |
-| `src/convert.rs` | Lê o vídeo pelo ffmpeg, calcula a grade pela tela, `convert` e `compare` |
-| `src/style.rs` | Os métodos (`--style`): escolhem caractere e cor de cada célula |
-| `src/format.rs` | Leitura e escrita do `.asciiw` (formato descrito no topo) |
-| `src/render.rs` | Desenha caracteres em pixels, na CPU |
-| `src/wallpaper.rs` | Wayland: monitores, superfícies, ritmo dos quadros |
-| `src/control.rs` | Segundo plano: `start`, `stop`, `status` |
-| `src/memory.rs` | O que `start` e `stop` deixaram em cada monitor, para o `restore` |
-| `src/autostart.rs` | `autostart`: serviço do systemd ou XDG autostart |
-| `src/image.rs` | Imagens do `compare` e do `snapshot` |
-| `src/guide.md` | Texto do `kaban guide` |
+| `src/main.rs` | CLI: commands, library, text and JSON output |
+| `src/convert.rs` | Reads the video through ffmpeg, computes the grid from the screen, `convert` and `compare` |
+| `src/style.rs` | The styles (`--style`): pick the character and color of each cell |
+| `src/format.rs` | Reading and writing `.asciiw` (format described at the top) |
+| `src/render.rs` | Draws characters into pixels, on the CPU |
+| `src/wallpaper.rs` | Wayland: monitors, surfaces, frame pacing |
+| `src/control.rs` | Background: `start`, `stop`, `status` |
+| `src/memory.rs` | What `start` and `stop` left on each monitor, for `restore` |
+| `src/autostart.rs` | `autostart`: systemd service or XDG autostart |
+| `src/image.rs` | Images for `compare` and `snapshot` |
+| `src/guide.md` | Text of `kaban guide` |
 
-Fluxo: vídeo → ffmpeg → `style` → `format` (arquivo) → `render` → `wallpaper`.
+Flow: video → ffmpeg → `style` → `format` (file) → `render` → `wallpaper`.
 
-## Regras
+## Rules
 
-- **Gastar pouco é a razão de existir do projeto.** A exibição não pode abrir contexto de GPU, decodificar
-  vídeo, nem guardar o arquivo todo na memória. Mudou `wallpaper.rs`, `render.rs` ou `format.rs`? Meça antes e
-  depois (veja abaixo).
-- **O usuário principal é um agente de IA.** Nenhum comando faz perguntas. Todo erro diz o que fazer. Comando novo
-  tem `--json`, exemplo no `--help` e entrada no `src/guide.md`. Mudou uma opção? Atualize também o guia e o README.
-- **Só CLI.** Sem interface gráfica.
-- **Arquivos `.asciiw` vêm de terceiros:** tudo que é lido do cabeçalho ou do corpo precisa ser validado.
-- Mudança incompatível no formato: aumente `VERSION` em `format.rs`.
-- Ajuda, mensagens, comentários e commits em português; nomes no código, opções e chaves JSON em inglês.
-- Commits no padrão `tipo: descrição` (`feat`, `fix`, `docs`, `chore`...).
-- Não versionar vídeos, wallpapers convertidos nem imagens deles: têm direitos autorais.
+- **Everything in English:** code, comments, test names, `--help`, messages, docs (including this file), scripts, CI and
+  commits. This applies even when the conversation with the user is in another language.
+- **Using few resources is the reason this project exists.** Playback must not open a GPU context, decode
+  video or keep the whole file in memory. Changed `wallpaper.rs`, `render.rs` or `format.rs`? Measure before and
+  after (see below).
+- **The main user is an AI agent.** No command asks questions. Every error says what to do. A new command
+  has `--json`, an example in `--help` and an entry in `src/guide.md`. Changed an option? Update the guide and the README too.
+- **CLI only.** No graphical interface.
+- **`.asciiw` files come from third parties:** everything read from the header or the body must be validated.
+- Incompatible format change: bump `VERSION` in `format.rs`.
+- Commits follow `type: description` (`feat`, `fix`, `docs`, `chore`...).
+- Do not commit videos, converted wallpapers or images of them: they are copyrighted.
 
-## Conferir uma mudança
+## Checking a change
 
-Mudança visual: gere imagem e **olhe** para ela. Teste passando não mostra imagem feia.
+Visual change: generate an image and **look** at it. A passing test does not reveal an ugly image.
 
 ```sh
 kaban compare VIDEO --at 5 -s contour,braille --cols 320,480 -o /tmp/c.png
-kaban snapshot NOME /tmp/q.png --frame 60
+kaban snapshot NAME /tmp/q.png --frame 60
 ```
 
-Desempenho, com o wallpaper rodando:
+Performance, with the wallpaper running:
 
 ```sh
-nvidia-smi                                          # o kaban não pode aparecer na lista
+nvidia-smi                                          # kaban must not be in the list
 awk '/^Pss:/' /proc/$(pgrep -f 'kaban play')/smaps_rollup
-WAYLAND_DEBUG=1 timeout 6 kaban play NOME -o MONITOR 2>&1 | grep -c 'commit'   # ~ fps × 6
+WAYLAND_DEBUG=1 timeout 6 kaban play NAME -o MONITOR 2>&1 | grep -c 'commit'   # ~ fps × 6
 ```
 
-Referência (Nozomi, 1080p, 30 fps, 23/12/2026): 0 MB de VRAM no processo, ~10 MB a mais no niri, ~17 MB de RAM
-e 1 a 3% de um núcleo.
+Reference (Nozomi, 1080p, 30 fps, 2026-12-23): 0 MB of VRAM in the process, ~10 MB more in niri, ~17 MB of RAM
+and 1 to 3% of one core.
 
-`start` substitui o wallpaper que o usuário está usando: ao terminar um teste, deixe como estava (`kaban status`).
+`start` replaces the wallpaper the user is using: when a test is done, leave it as it was (`kaban status`).
