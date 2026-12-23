@@ -1,0 +1,229 @@
+//! Desenha a grade de caracteres em um buffer XRGB8888, só com CPU.
+
+use crate::format::{Cell, Header};
+use crate::style::BRAILLE_BITS;
+use anyhow::{Result, anyhow, ensure};
+
+const FONT: &[u8] = include_bytes!("../assets/LiberationMono-Bold.ttf");
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub struct Renderer {
+    width: usize,
+    cols: usize,
+    cw: usize,
+    ch: usize,
+    x0: usize,
+    y0: usize,
+    background: u32,
+    /// Opacidade (0 a 256) de cada pixel, um caractere após o outro.
+    atlas: Vec<u16>,
+    blank: Vec<bool>,
+}
+
+impl Renderer {
+    /// Ajusta a grade à tela com células de tamanho inteiro e a centraliza.
+    pub fn new(h: &Header, width: usize, height: usize) -> Result<Self> {
+        let (cols, rows) = (h.cols as usize, h.rows as usize);
+        let (aw, ah) = (h.cell.0 as f32, h.cell.1 as f32);
+        let scale = (width as f32 / (cols as f32 * aw)).min(height as f32 / (rows as f32 * ah));
+        // Arredonda para o pixel mais próximo. Pode passar da tela em menos de uma célula, que é cortada.
+        let fit = |size: f32, n: usize, total: usize| {
+            let size = size.round() as usize;
+            if size * (n - 1) >= total { total / n } else { size }
+        };
+        let (cw, ch) = (fit(aw * scale, cols, width), fit(ah * scale, rows, height));
+        ensure!(cw > 0 && ch > 0, "grade {cols}x{rows} grande demais para {width}x{height}");
+        let atlas = atlas(&h.glyphs, cw, ch)?;
+        let blank = atlas.chunks(cw * ch).map(|g| g.iter().all(|&a| a == 0)).collect();
+        let [r, g, b] = h.background;
+        Ok(Self {
+            width,
+            cols,
+            cw,
+            ch,
+            x0: width.saturating_sub(cols * cw) / 2,
+            y0: height.saturating_sub(rows * ch) / 2,
+            background: u32::from_be_bytes([0, r, g, b]),
+            atlas,
+            blank,
+        })
+    }
+
+    pub fn clear(&self, px: &mut [u32]) {
+        px.fill(self.background);
+    }
+
+    /// Desenha um quadro completo, do zero.
+    pub fn draw(&self, px: &mut [u32], cells: &[Cell]) {
+        self.clear(px);
+        self.update(px, &mut vec![Cell::UNDRAWN; cells.len()], cells);
+    }
+
+    /// Redesenha só as células de `cells` diferentes de `drawn` (o que já está em `px`).
+    pub fn update(&self, px: &mut [u32], drawn: &mut [Cell], cells: &[Cell]) {
+        for (i, (old, &new)) in drawn.iter_mut().zip(cells).enumerate() {
+            if *old != new {
+                *old = new;
+                self.cell(px, i % self.cols, i / self.cols, new);
+            }
+        }
+    }
+
+    /// Retângulos que mudaram entre dois quadros, no máximo um por linha.
+    pub fn damage(&self, a: &[Cell], b: &[Cell], mut add: impl FnMut(Rect)) {
+        for (row, (a, b)) in a.chunks(self.cols).zip(b.chunks(self.cols)).enumerate() {
+            let Some(first) = a.iter().zip(b).position(|(a, b)| a != b) else { continue };
+            let last = a.iter().zip(b).rposition(|(a, b)| a != b).unwrap_or(first);
+            add(Rect {
+                x: (self.x0 + first * self.cw) as i32,
+                y: (self.y0 + row * self.ch) as i32,
+                w: ((last - first + 1) * self.cw) as i32,
+                h: self.ch as i32,
+            });
+        }
+    }
+
+    fn cell(&self, px: &mut [u32], col: usize, row: usize, c: Cell) {
+        let start = (self.y0 + row * self.ch) * self.width + self.x0 + col * self.cw;
+        let visible = self.cw.min(self.width - self.x0 - col * self.cw);
+        let lines = px[start..].chunks_mut(self.width).take(self.ch);
+        if self.blank[c.glyph as usize] {
+            lines.for_each(|l| l[..visible].fill(self.background));
+            return;
+        }
+        let size = self.cw * self.ch;
+        let glyph = &self.atlas[c.glyph as usize * size..][..size];
+        let color = rgb565_to_u32(c.color);
+        let (rb, g) = (color & 0xff00ff, color & 0x00ff00);
+        let (brb, bg) = (self.background & 0xff00ff, self.background & 0x00ff00);
+        for (line, alpha) in lines.zip(glyph.chunks(self.cw)) {
+            for (p, &a) in line[..visible].iter_mut().zip(alpha) {
+                let (a, ia) = (a as u32, 256 - a as u32);
+                *p = (((rb * a + brb * ia) >> 8) & 0xff00ff) | (((g * a + bg * ia) >> 8) & 0x00ff00);
+            }
+        }
+    }
+}
+
+/// Opacidade do pixel (x, y, largura, altura), tudo em fração da célula.
+type Coverage = Box<dyn Fn(f32, f32, f32, f32) -> f32>;
+
+/// Blocos e braille são desenhados aqui: preenchem a célula toda e não dependem da fonte.
+fn drawn(c: char) -> Option<Coverage> {
+    match c {
+        '░' => Some(Box::new(|_, _, _, _| 0.25)),
+        '▒' => Some(Box::new(|_, _, _, _| 0.5)),
+        '▓' => Some(Box::new(|_, _, _, _| 0.75)),
+        '█' => Some(Box::new(|_, _, _, _| 1.0)),
+        '\u{2800}'..='\u{28ff}' => {
+            let dots = (c as u32 - 0x2800) as u8;
+            Some(Box::new(move |x, y, w, h| {
+                // Cada ponto ocupa 1/2 × 1/4 da célula, com uma folga em volta.
+                let overlap = |p: f32, size: f32, n: f32, gap: f32| {
+                    let i = ((p + size / 2.0) * n).floor();
+                    let (a, b) = ((i + gap) / n, (i + 1.0 - gap) / n);
+                    (i as usize, (((p + size).min(b) - p.max(a)) / size).clamp(0.0, 1.0))
+                };
+                let (col, ax) = overlap(x, w, 2.0, 0.12);
+                let (row, ay) = overlap(y, h, 4.0, 0.12);
+                if dots >> BRAILLE_BITS[row.min(3)][col.min(1)] & 1 == 1 { ax * ay } else { 0.0 }
+            }))
+        }
+        _ => None,
+    }
+}
+
+fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
+    let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("fonte: {e}"))?;
+    // O maior tamanho cuja largura cabe na célula; na vertical, centraliza pelo "#".
+    let size = cw as f32 / font.metrics('#', 100.0).advance_width * 100.0;
+    let reference = font.metrics('#', size);
+    let baseline = (ch as i32 + reference.height as i32) / 2 + reference.ymin;
+    let mut out = vec![0u16; glyphs.len() * cw * ch];
+    for (cell, &c) in out.chunks_mut(cw * ch).zip(glyphs) {
+        if let Some(alpha) = drawn(c) {
+            for (i, a) in cell.iter_mut().enumerate() {
+                *a = (alpha((i % cw) as f32 / cw as f32, (i / cw) as f32 / ch as f32, 1.0 / cw as f32, 1.0 / ch as f32) * 256.0) as u16;
+            }
+            continue;
+        }
+        ensure!(font.lookup_glyph_index(c) != 0, "a fonte não tem o caractere {c:?}");
+        let (m, bitmap) = font.rasterize(c, size);
+        // Sobe o que passaria da borda de baixo, como o "_".
+        let top = (baseline - m.ymin - m.height as i32).min(ch as i32 - m.height as i32).max(0);
+        for (i, &a) in bitmap.iter().enumerate() {
+            let x = m.xmin + (i % m.width) as i32;
+            let y = top + (i / m.width) as i32;
+            if (0..cw as i32).contains(&x) && (0..ch as i32).contains(&y) {
+                cell[y as usize * cw + x as usize] = a as u16 + (a >> 7) as u16;
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn rgb565(r: u8, g: u8, b: u8) -> u16 {
+    ((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3)
+}
+
+fn rgb565_to_u32(c: u16) -> u32 {
+    let (r, g, b) = ((c >> 11) as u32, ((c >> 5) & 63) as u32, (c & 31) as u32);
+    ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header(cols: u16, rows: u16) -> Header {
+        Header { cols, rows, cell: (3, 4), fps_milli: 25_000, frames: 1, background: [0; 3], glyphs: " #@".chars().collect() }
+    }
+
+    #[test]
+    fn preenche_a_tela_e_centraliza_o_resto() {
+        let r = Renderer::new(&header(320, 135), 1920, 1080).unwrap();
+        assert_eq!((r.cw, r.ch, r.x0, r.y0), (6, 8, 0, 0));
+        let r = Renderer::new(&header(320, 135), 2560, 1440).unwrap();
+        assert_eq!((r.cw, r.ch, r.x0, r.y0), (8, 10, 0, 45));
+        // 1080 / 203 linhas dá 3,99 de largura: não pode virar 3.
+        let r = Renderer::new(&header(480, 203), 1920, 1080).unwrap();
+        assert_eq!((r.cw, r.ch), (4, 5));
+        // A última linha passa 5 pixels da tela: é cortada, sem encolher as letras nem estourar.
+        let h = Header { cell: (5, 7), ..header(384, 155) };
+        let r = Renderer::new(&h, 1920, 1080).unwrap();
+        assert_eq!((r.cw, r.ch, r.x0, r.y0), (5, 7, 0, 0));
+        r.draw(&mut vec![0; 1920 * 1080], &vec![Cell { glyph: 1, color: 0xffff }; 384 * 155]);
+        let h = Header { cell: (7, 9), ..header(275, 120) };
+        let r = Renderer::new(&h, 1920, 1080).unwrap();
+        let mut px = vec![0; 1920 * 1080];
+        r.draw(&mut px, &vec![Cell { glyph: 1, color: 0xffff }; 275 * 120]);
+        assert!(Renderer::new(&header(4000, 100), 1920, 1080).is_err());
+    }
+
+    #[test]
+    fn atualizar_so_o_que_mudou_equivale_a_redesenhar() {
+        let r = Renderer::new(&header(10, 5), 200, 120).unwrap();
+        let a = vec![Cell { glyph: 1, color: 0xffff }; 50];
+        let mut b = a.clone();
+        b[23] = Cell { glyph: 0, color: 0 };
+        b[27] = Cell { glyph: 2, color: 0xf800 };
+        let draw = |frames: &[&Vec<Cell>]| {
+            let (mut px, mut drawn) = (vec![0; 200 * 120], vec![Cell::UNDRAWN; 50]);
+            r.clear(&mut px);
+            frames.iter().for_each(|f| r.update(&mut px, &mut drawn, f));
+            px
+        };
+        assert_eq!(draw(&[&a, &b]), draw(&[&b]));
+        assert_ne!(draw(&[&a]), draw(&[&b]));
+        let mut rects = Vec::new();
+        r.damage(&a, &b, |d| rects.push(d));
+        assert_eq!(rects, [Rect { x: (r.x0 + 3 * r.cw) as i32, y: (r.y0 + 2 * r.ch) as i32, w: 5 * r.cw as i32, h: r.ch as i32 }]);
+    }
+}
