@@ -2,7 +2,8 @@
 //!
 //! Cabeçalho (little-endian):
 //!   "ASCW" | versão u8 | colunas u16 | linhas u16 | célula larg. u8 | célula alt. u8
-//!   | fps×1000 u32 | quadros u32 | fundo RGB [u8; 3] | tamanho da lista em bytes u16 | caracteres em UTF-8
+//!   | fps×1000 u32 | quadros u32 | fundo RGB [u8; 3] | tinta do fundo u8
+//!   | tamanho da lista em bytes u16 | caracteres em UTF-8
 //! Corpo: um único fluxo zstd. Cada quadro guarda só as células que mudaram, em trechos:
 //!   tamanho da lista de trechos em bytes u32 | número de células u32 | lista de trechos | três planos
 //! Cada trecho são dois varints: quantas células pular desde o trecho anterior e quantas ele tem.
@@ -16,7 +17,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const MAGIC: &[u8; 4] = b"ASCW";
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 const MAX_CELLS: usize = 1 << 20;
 /// Janela de compressão de 4 MB: limita a memória de quem exibe.
 const WINDOW_LOG: u32 = 22;
@@ -43,6 +44,8 @@ pub struct Header {
     pub fps_milli: u32,
     pub frames: u32,
     pub background: [u8; 3],
+    /// Quanto da cor da letra aparece atrás dela: 0 = só o fundo, 255 = tudo.
+    pub tint: u8,
     pub glyphs: Vec<char>,
 }
 
@@ -69,6 +72,7 @@ impl Header {
         w.write_all(&self.fps_milli.to_le_bytes())?;
         w.write_all(&self.frames.to_le_bytes())?;
         w.write_all(&self.background)?;
+        w.write_all(&[self.tint])?;
         w.write_all(&(text.len() as u16).to_le_bytes())?;
         w.write_all(text.as_bytes())?;
         Ok(())
@@ -91,10 +95,11 @@ impl Header {
         let fps_milli = u32::from_le_bytes(take(r)?);
         let frames = u32::from_le_bytes(take(r)?);
         let background = take(r)?;
+        let [tint] = take(r)?;
         let mut text = vec![0; u16::from_le_bytes(take(r)?) as usize];
         r.read_exact(&mut text).context("cabeçalho incompleto")?;
         let glyphs = String::from_utf8(text).context("caracteres inválidos")?.chars().collect();
-        let h = Header { cols, rows, cell: (cw, ch), fps_milli, frames, background, glyphs };
+        let h = Header { cols, rows, cell: (cw, ch), fps_milli, frames, background, tint, glyphs };
         h.validate()?;
         Ok(h)
     }
@@ -273,7 +278,7 @@ mod tests {
     use super::*;
 
     fn header() -> Header {
-        Header { cols: 3, rows: 2, cell: (3, 4), fps_milli: 25_000, frames: 0, background: [1, 2, 3], glyphs: " .é█".chars().collect() }
+        Header { cols: 3, rows: 2, cell: (3, 4), fps_milli: 25_000, frames: 0, background: [1, 2, 3], tint: 77, glyphs: " .é█".chars().collect() }
     }
 
     fn temp(name: &str) -> std::path::PathBuf {

@@ -22,6 +22,8 @@ pub struct Renderer {
     x0: usize,
     y0: usize,
     background: u32,
+    /// Quanto da cor da letra vai para o fundo da célula (0 a 256).
+    tint: u32,
     /// Opacidade (0 a 256) de cada pixel, um caractere após o outro.
     atlas: Vec<u16>,
     blank: Vec<bool>,
@@ -51,6 +53,7 @@ impl Renderer {
             x0: width.saturating_sub(cols * cw) / 2,
             y0: height.saturating_sub(rows * ch) / 2,
             background: u32::from_be_bytes([0, r, g, b]),
+            tint: h.tint as u32 + (h.tint >> 7) as u32,
             atlas,
             blank,
         })
@@ -94,22 +97,32 @@ impl Renderer {
         let start = (self.y0 + row * self.ch) * self.width + self.x0 + col * self.cw;
         let visible = self.cw.min(self.width - self.x0 - col * self.cw);
         let lines = px[start..].chunks_mut(self.width).take(self.ch);
+        let color = rgb565_to_u32(c.color);
+        let background = mixer(color, self.background)(self.tint);
         if self.blank[c.glyph as usize] {
-            lines.for_each(|l| l[..visible].fill(self.background));
+            lines.for_each(|l| l[..visible].fill(background));
             return;
         }
         let size = self.cw * self.ch;
         let glyph = &self.atlas[c.glyph as usize * size..][..size];
-        let color = rgb565_to_u32(c.color);
-        let (rb, g) = (color & 0xff00ff, color & 0x00ff00);
-        let (brb, bg) = (self.background & 0xff00ff, self.background & 0x00ff00);
+        let mix = mixer(color, background);
         for (line, alpha) in lines.zip(glyph.chunks(self.cw)) {
             for (p, &a) in line[..visible].iter_mut().zip(alpha) {
-                let (a, ia) = (a as u32, 256 - a as u32);
-                *p = (((rb * a + brb * ia) >> 8) & 0xff00ff) | (((g * a + bg * ia) >> 8) & 0x00ff00);
+                *p = mix(a as u32);
             }
         }
     }
+}
+
+/// Mistura duas cores: `a` partes de `over` e 256 - `a` de `under`, em cada canal.
+/// Tudo que não depende de `a` é calculado uma vez por célula: este é o laço mais quente do programa.
+#[inline]
+fn mixer(over: u32, under: u32) -> impl Fn(u32) -> u32 {
+    const RB: u32 = 0xff00ff;
+    const G: u32 = 0x00ff00;
+    let (rb, g) = ((under & RB) << 8, (under & G) << 8);
+    let (drb, dg) = ((over & RB).wrapping_sub(under & RB), (over & G).wrapping_sub(under & G));
+    move |a| ((rb.wrapping_add(drb.wrapping_mul(a)) >> 8) & RB) | ((g.wrapping_add(dg.wrapping_mul(a)) >> 8) & G)
 }
 
 /// Opacidade do pixel (x, y, largura, altura), tudo em fração da célula.
@@ -161,6 +174,14 @@ fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
     Ok(out)
 }
 
+/// Quanto cada caractere preenche a célula, de 0 (o mais vazio da lista) a 1 (o mais cheio).
+pub fn ink(glyphs: &[char], (cw, ch): (u8, u8)) -> Result<Vec<f32>> {
+    let (cw, ch) = (cw as usize, ch as usize);
+    let sums: Vec<f32> = atlas(glyphs, cw, ch)?.chunks(cw * ch).map(|g| g.iter().map(|&a| a as f32).sum()).collect();
+    let (min, max) = sums.iter().fold((f32::MAX, 0f32), |(lo, hi), &s| (lo.min(s), hi.max(s)));
+    Ok(sums.iter().map(|s| (s - min) / (max - min).max(1.0)).collect())
+}
+
 /// Desenha com a fonte os caracteres dados, cada um na sua célula.
 fn rasterize(glyphs: Vec<(&mut [u16], char)>, cw: usize, ch: usize) -> Result<()> {
     let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("fonte: {e}"))?;
@@ -210,7 +231,7 @@ mod tests {
     use super::*;
 
     fn header(cols: u16, rows: u16) -> Header {
-        Header { cols, rows, cell: (3, 4), fps_milli: 25_000, frames: 1, background: [0; 3], glyphs: " #@".chars().collect() }
+        Header { cols, rows, cell: (3, 4), fps_milli: 25_000, frames: 1, background: [0; 3], tint: 0, glyphs: " #@".chars().collect() }
     }
 
     #[test]
@@ -232,6 +253,29 @@ mod tests {
         let mut px = vec![0; 1920 * 1080];
         r.draw(&mut px, &vec![Cell { glyph: 1, color: 0xffff }; 275 * 120]);
         assert!(Renderer::new(&header(4000, 100), 1920, 1080).is_err());
+    }
+
+    #[test]
+    fn fundo_recebe_parte_da_cor_da_letra() {
+        let pixel = |tint, glyph| {
+            let h = Header { background: [0, 0, 100], tint, ..header(1, 1) };
+            let mut px = vec![0; 30 * 40];
+            Renderer::new(&h, 30, 40).unwrap().draw(&mut px, &[Cell { glyph, color: 0xf800 }]);
+            px[0]
+        };
+        assert_eq!(pixel(0, 0), 0x000064);
+        assert_eq!(pixel(255, 0), 0xff0000);
+        assert_eq!(pixel(128, 0), 0x800031);
+        assert_eq!(pixel(128, 1), 0x800031, "o canto do # não tem tinta");
+    }
+
+    #[test]
+    fn tinta_vai_do_mais_vazio_ao_mais_cheio() {
+        let v = ink(&['@', ' ', '.', '#'], (12, 16)).unwrap();
+        assert_eq!(v[1], 0.0);
+        assert!(v[2] < v[3] && v.contains(&1.0), "{v:?}");
+        assert_eq!(ink(&['a', 'a'], (6, 8)).unwrap(), [0.0, 0.0]);
+        assert!(ink(&['龍'], (6, 8)).is_err(), "a fonte não tem");
     }
 
     #[test]

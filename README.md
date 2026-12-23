@@ -35,7 +35,7 @@ Todos os comandos têm `--help`. Para agentes de IA há o `kaban guide` e a opç
 
 Métodos (`--style`): `brightness`, `contour`, `lines`, `blocks` e `braille`.
 
-Ajustes úteis no `convert` (todos em `convert --help`):
+O tom é medido no vídeo inteiro, e os escuros são clareados. Ajustes úteis no `convert` (todos em `convert --help`):
 
 | Opção | Efeito |
 |---|---|
@@ -43,8 +43,10 @@ Ajustes úteis no `convert` (todos em `convert --help`):
 | `--fit contain` | Mostra o vídeo inteiro, com margens, em vez de cortar para preencher |
 | `--start 10 --duration 5` | Usa só um trecho |
 | `--crop 1100x618+158+80` | Recorta o original |
-| `--gain 2` | Clareia vídeos escuros |
-| `--contrast 1.6` | Separa claros e escuros |
+| `--gain 1.5` | Clareia, além do tom automático |
+| `--contrast 1.6` | Tom manual: menor clareia, maior escurece |
+| `--bg 0` | Letras sobre fundo liso, sem a cor atrás delas (padrão: 0.3) |
+| `--ramp " .oO@"` | Escolhe os caracteres, em qualquer ordem |
 | `--sharpen 1` | Realça os traços |
 | `--edge 0.1` | Menor = mais contornos |
 | `--mono "#33ff66"` | Uma cor só |

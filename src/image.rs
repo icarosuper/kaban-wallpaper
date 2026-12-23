@@ -26,7 +26,7 @@ impl Image {
     pub fn text(text: &str, w: usize, h: usize) -> Result<Self> {
         let glyphs: Vec<char> = text.chars().collect();
         let cells: Vec<Cell> = (0..glyphs.len() as u16).map(|glyph| Cell { glyph, color: u16::MAX }).collect();
-        let header = Header { cols: glyphs.len() as u16, rows: 1, cell: (3, 5), fps_milli: 1000, frames: 1, background: [40, 40, 40], glyphs };
+        let header = Header { cols: glyphs.len() as u16, rows: 1, cell: (3, 5), fps_milli: 1000, frames: 1, background: [40, 40, 40], tint: 0, glyphs };
         let mut img = Self::new(w, h);
         Renderer::new(&header, w, h)?.draw(&mut img.px, &cells);
         Ok(img)
