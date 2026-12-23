@@ -34,6 +34,26 @@ da borda (menos de uma célula) é cortado. Em outra tela, o arquivo é ajustado
 Traço de anime é fino e tem duas bordas de sentidos opostos, que se cancelariam em uma média do gradiente. A soma dos
 produtos do gradiente (tensor) não se cancela. Depois, só a célula mais forte na direção do gradiente vira contorno.
 
+## Tom automático só clareia
+
+O programa mede o brilho do vídeo inteiro uma vez, então o tom não oscila entre cenas e um teste com `--start` sai igual ao
+resultado final. Mede pelos quadros-chave, que custam pouco para ler; GIFs e vídeos curtos têm poucos, e aí lê os
+primeiros 2 minutos a 2 quadros por segundo.
+
+A primeira versão também esticava o contraste de vídeos claros, como fazem outros programas. Em Nozomi isso apagou o
+quepe e a roupa. Por isso os claros usam o contraste fixo de 1.6.
+
+## Cor atrás das letras
+
+Letras cobrem só parte da célula, e o resto preto escurece e apaga as cores. O fundo de cada célula recebe 30% da cor da
+letra (`--bg`). É calculado ao desenhar: o arquivo guarda só a proporção, no cabeçalho. Em `lines` e com `--mono` o padrão
+é 0, porque o fundo vazio é o estilo de um e o outro ficaria com o fundo todo igual.
+
+## Caracteres medidos pela tinta
+
+Cada tom usa o caractere cuja área desenhada, naquele tamanho de célula, mais se aproxima dele. Os degraus ficam uniformes e
+o `--ramp` aceita qualquer ordem; antes, uma lista fora de ordem trocava claros e escuros.
+
 ## Braille e blocos desenhados pelo programa
 
 Não dependem da fonte e preenchem a célula inteira.

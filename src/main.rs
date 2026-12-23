@@ -45,7 +45,7 @@ enum Cmd {
     #[command(after_help = "Exemplo:\n  kaban compare video.mp4 --at 5 -s contour,braille --cols 320,480,640 -o /tmp/comparacao.png")]
     Compare(Box<convert::CompareOptions>),
     /// Converte um vídeo ou GIF e o guarda na biblioteca
-    #[command(after_help = "Exemplos:\n  kaban convert video.mp4 -n hikari --style contour\n  kaban convert rato.gif --gain 2 --crop 1100x618+158+80\n  kaban convert video.mp4 -n teste --start 10 --duration 5 --mono '#33ff66'")]
+    #[command(after_help = "Exemplos:\n  kaban convert video.mp4 -n hikari --style contour\n  kaban convert rato.gif --gain 1.5 --crop 1100x618+158+80\n  kaban convert video.mp4 -n teste --start 10 --duration 5 --mono '#33ff66'")]
     Convert(Box<convert::Options>),
     /// Exibe um wallpaper em segundo plano, no lugar do atual
     #[command(after_help = "Exemplo:\n  kaban start hikari -o DP-3")]
@@ -226,8 +226,10 @@ fn run(command: Cmd) -> Result<Value> {
                     in_library(name.as_deref().unwrap_or(&stem))?
                 }
             };
-            convert::run(&o, &output)?;
-            describe(&output)?
+            let tone = convert::run(&o, &output)?;
+            let mut v = describe(&output)?;
+            v["contrast"] = json!((tone.contrast as f64 * 100.0).round() / 100.0);
+            v
         }
         Cmd::Start(t) => {
             let path = resolve(&t.wallpaper)?;

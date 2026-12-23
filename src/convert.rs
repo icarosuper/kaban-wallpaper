@@ -3,7 +3,7 @@
 use crate::format::{Header, Writer};
 use crate::image::{Image, save};
 use crate::render::Renderer;
-use crate::style::{Crop, Fit, Look, Mapper, Style};
+use crate::style::{Crop, Fit, Look, Mapper, Style, Tone};
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, ValueEnum};
 use std::io::{IsTerminal, Read};
@@ -118,7 +118,7 @@ struct Source<'a> {
 
 impl<'a> Source<'a> {
     fn open(input: &'a Path, look: &Look, cols: u16, screen: (u32, u32)) -> Result<Self> {
-        ensure!(look.gain > 0.0 && look.contrast > 0.0, "--gain e --contrast precisam ser maiores que 0");
+        ensure!(look.gain > 0.0 && look.contrast.is_none_or(|c| c > 0.0), "--gain e --contrast precisam ser maiores que 0");
         let (w, h, fps) = probe(input)?;
         let crop = look.crop.unwrap_or(Crop { w, h, x: 0, y: 0 });
         ensure!(crop.x.saturating_add(crop.w) <= w && crop.y.saturating_add(crop.h) <= h, "recorte fora do vídeo ({w}x{h})");
@@ -134,12 +134,39 @@ impl<'a> Source<'a> {
             fps_milli: (fps * 1000.0).round() as u32,
             frames: 0,
             background: look.background,
+            tint: look.tint(style),
             glyphs: style.glyphs(look),
         }
     }
 
-    fn mapper(&self, style: Style, look: &Look) -> Mapper {
-        Mapper::new(style, look, self.grid.cols as usize, self.grid.rows as usize)
+    fn mapper(&self, style: Style, look: &Look, tone: Tone) -> Result<Mapper> {
+        Mapper::new(style, look, tone, (self.grid.cols as usize, self.grid.rows as usize), self.grid.cell)
+    }
+
+    /// O tom do vídeo inteiro, mesmo ao converter só um trecho: o teste sai igual ao resultado final.
+    fn tone(&self, look: &Look) -> Result<Tone> {
+        if let Some(contrast) = look.contrast {
+            return Ok(Tone::manual(contrast));
+        }
+        const SIZE: (usize, usize) = (160, 90);
+        let c = self.crop;
+        let mut histogram = [0u64; 256];
+        let mut sample = |args: &[&str], rate: &str| -> Result<u32> {
+            let mut frames = 0;
+            let filter = format!("{rate},crop={}:{}:{}:{}:exact=1,scale={}:{}:flags=area", c.w, c.h, c.x, c.y, SIZE.0, SIZE.1);
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            self.run(&args, false, &filter, SIZE.0 * SIZE.1 * 3, &mut |rgb| {
+                rgb.chunks_exact(3).for_each(|p| histogram[p[0].max(p[1]).max(p[2]) as usize] += 1);
+                frames += 1;
+                Ok(true)
+            })?;
+            Ok(frames)
+        };
+        // Os quadros-chave bastam e quase não custam. GIFs e vídeos curtos têm poucos: aí lê os primeiros minutos.
+        if sample(&["-skip_frame", "nokey"], "settb=1/25,setpts=N,fps=25")? < 8 {
+            sample(&["-t", "120"], "fps=2")?;
+        }
+        Ok(Tone::auto(&histogram))
     }
 
     /// Quadros no tamanho e com o realce que o método pede.
@@ -221,7 +248,8 @@ fn read_frame(r: &mut impl Read, buf: &mut [u8]) -> Result<bool> {
     Ok(true)
 }
 
-pub fn run(o: &Options, output: &Path) -> Result<()> {
+/// Devolve o tom usado.
+pub fn run(o: &Options, output: &Path) -> Result<Tone> {
     let screen = o.look.size.unwrap_or_else(screen_size);
     let src = Source::open(&o.input, &o.look, o.cols, screen)?;
     let fps = o.fps.unwrap_or_else(|| default_fps(src.fps));
@@ -234,8 +262,9 @@ pub fn run(o: &Options, output: &Path) -> Result<()> {
     let header = src.header(o.style, &o.look, fps);
     // Falha agora, e não ao exibir, se a fonte não tiver algum caractere.
     Renderer::new(&header, screen.0 as usize, screen.1 as usize)?;
+    let tone = src.tone(&o.look)?;
+    let mut mapper = src.mapper(o.style, &o.look, tone)?;
     let mut writer = Writer::create(&partial, header)?;
-    let mut mapper = src.mapper(o.style, &o.look);
     let progress = std::io::stderr().is_terminal();
     let mut n = 0u32;
     let result = src.samples(&args, Some(fps), o.style, &o.look, |rgb| {
@@ -254,7 +283,7 @@ pub fn run(o: &Options, output: &Path) -> Result<()> {
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }
-    result
+    result.map(|()| tone)
 }
 
 /// Uma imagem com o original e o mesmo quadro em cada método e resolução, no tamanho real.
@@ -281,6 +310,7 @@ pub fn compare(o: &CompareOptions) -> Result<()> {
         Ok(())
     };
 
+    let tone = Source::open(&o.input, &o.look, o.cols[0], screen)?.tone(&o.look)?;
     let mut i = first;
     for &style in styles {
         for &cols in &o.cols {
@@ -294,7 +324,7 @@ pub fn compare(o: &CompareOptions) -> Result<()> {
                 })?;
                 place(0, "original", &original.context("nenhum quadro nesse momento do vídeo")?)?;
             }
-            let mut mapper = src.mapper(style, &o.look);
+            let mut mapper = src.mapper(style, &o.look, tone)?;
             src.samples(&at, None, style, &o.look, |rgb| {
                 mapper.frame(rgb);
                 Ok(false)

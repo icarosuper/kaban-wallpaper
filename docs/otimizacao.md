@@ -63,7 +63,7 @@ arquivos que existiam foram regravados, sem perda.
 
 ## Descartado: compressão mais forte
 
-O `.asciiw` já é comprimido com zstd nível 15 e janela de 4 MB. Recomprimindo o corpo do formato v2:
+O `.asciiw` já é comprimido com zstd nível 15 e janela de 4 MB. Recomprimindo o corpo do arquivo:
 
 | Compressão | nozomi (320) | hikari-braille-480 | Custo |
 |---|---|---|---|
@@ -97,6 +97,18 @@ célula alterada. As alternativas, em Nozomi braille 480:
 O niri inteiro, sem o kaban do teste, gastava ~8%. A área menor não compensa: o número de retângulos pesa mais. Juntar
 deu ~1 ponto a menos na média de 5 rodadas de 7 a 8 s, mas elas variaram de 9,0 a 11,6%, contra 10,0 a 12,3% do atual.
 Para decidir, faltam rodadas mais longas com a área de trabalho parada.
+
+## Custo da cor atrás das letras
+
+Nozomi braille 480, 30 fps, 1280x768, CPU de um núcleo (médias de 2 a 3 medidas de 8 a 10 s, com ruído de ~0,1 ponto):
+
+| Programa | Sem cor atrás | Com `--bg 0.3` |
+|---|---|---|
+| Antes da opção | 1,26% e 1,37% | não havia |
+| Primeira versão: quatro multiplicações por pixel | 1,50% | 1,47% |
+| Atual: duas, com o resto calculado por célula | 1,44% | 1,44% |
+
+Ou seja, ~0,1 ponto a mais, com ou sem a cor. A imagem é idêntica nas duas versões, e o arquivo fica do mesmo tamanho.
 
 ## Como medir
 
