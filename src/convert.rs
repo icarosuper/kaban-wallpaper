@@ -73,9 +73,18 @@ impl Grid {
     /// The number of columns may change: 360 on 1920 pixels becomes 384, at 5 pixels each.
     fn new(cols: u16, (w, h): (u32, u32)) -> Result<Self> {
         let cw = (w as f64 / cols as f64).round() as u32;
-        ensure!((2..=190).contains(&cw), "{cols} columns do not work for a width of {w} pixels; use {} to {}", w.div_ceil(190), w / 2);
+        ensure!(
+            (2..=190).contains(&cw),
+            "{cols} columns do not work for a width of {w} pixels; use {} to {}",
+            w.div_ceil(190),
+            w / 2
+        );
         let ch = (cw as f64 * 4.0 / 3.0).round() as u32;
-        Ok(Self { cols: w.div_ceil(cw) as u16, rows: h.div_ceil(ch) as u16, cell: (cw as u8, ch as u8) })
+        Ok(Self {
+            cols: w.div_ceil(cw) as u16,
+            rows: h.div_ceil(ch) as u16,
+            cell: (cw as u8, ch as u8),
+        })
     }
 
     fn pixels(&self) -> (f64, f64) {
@@ -89,8 +98,19 @@ impl Grid {
         match fit {
             Fit::Cover => {
                 let scale = (w / gw).min(h / gh);
-                let (nw, nh) = (((gw * scale).round() as u32).clamp(1, crop.w), ((gh * scale).round() as u32).clamp(1, crop.h));
-                (self, Crop { w: nw, h: nh, x: crop.x + (crop.w - nw) / 2, y: crop.y + (crop.h - nh) / 2 })
+                let (nw, nh) = (
+                    ((gw * scale).round() as u32).clamp(1, crop.w),
+                    ((gh * scale).round() as u32).clamp(1, crop.h),
+                );
+                (
+                    self,
+                    Crop {
+                        w: nw,
+                        h: nh,
+                        x: crop.x + (crop.w - nw) / 2,
+                        y: crop.y + (crop.h - nh) / 2,
+                    },
+                )
             }
             Fit::Contain => {
                 let scale = (gw / w).min(gh / h);
@@ -105,7 +125,12 @@ impl Grid {
 /// The largest monitor; 1920x1080 without Wayland.
 fn screen_size() -> (u32, u32) {
     let monitors = crate::wallpaper::monitors().unwrap_or_default();
-    monitors.iter().map(|m| (m.width as u32, m.height as u32)).filter(|s| s.0 >= 64 && s.1 >= 64).max_by_key(|s| s.0 * s.1).unwrap_or((1920, 1080))
+    monitors
+        .iter()
+        .map(|m| (m.width as u32, m.height as u32))
+        .filter(|s| s.0 >= 64 && s.1 >= 64)
+        .max_by_key(|s| s.0 * s.1)
+        .unwrap_or((1920, 1080))
 }
 
 /// The input video with the crop and text grid already resolved.
@@ -118,10 +143,16 @@ struct Source<'a> {
 
 impl<'a> Source<'a> {
     fn open(input: &'a Path, look: &Look, cols: u16, screen: (u32, u32)) -> Result<Self> {
-        ensure!(look.gain > 0.0 && look.contrast.is_none_or(|c| c > 0.0), "--gain and --contrast must be greater than 0");
+        ensure!(
+            look.gain > 0.0 && look.contrast.is_none_or(|c| c > 0.0),
+            "--gain and --contrast must be greater than 0"
+        );
         let (w, h, fps) = probe(input)?;
         let crop = look.crop.unwrap_or(Crop { w, h, x: 0, y: 0 });
-        ensure!(crop.x.saturating_add(crop.w) <= w && crop.y.saturating_add(crop.h) <= h, "crop outside the video ({w}x{h})");
+        ensure!(
+            crop.x.saturating_add(crop.w) <= w && crop.y.saturating_add(crop.h) <= h,
+            "crop outside the video ({w}x{h})"
+        );
         let (grid, crop) = Grid::new(cols, screen)?.fit(crop, look.fit);
         Ok(Self { input, crop, fps, grid })
     }
@@ -140,7 +171,13 @@ impl<'a> Source<'a> {
     }
 
     fn mapper(&self, style: Style, look: &Look, tone: Tone) -> Result<Mapper> {
-        Mapper::new(style, look, tone, (self.grid.cols as usize, self.grid.rows as usize), self.grid.cell)
+        Mapper::new(
+            style,
+            look,
+            tone,
+            (self.grid.cols as usize, self.grid.rows as usize),
+            self.grid.cell,
+        )
     }
 
     /// The tone of the whole video, even when converting only an excerpt: the test matches the final result.
@@ -153,7 +190,10 @@ impl<'a> Source<'a> {
         let mut histogram = [0u64; 256];
         let mut sample = |args: &[&str], rate: &str| -> Result<u32> {
             let mut frames = 0;
-            let filter = format!("{rate},crop={}:{}:{}:{}:exact=1,scale={}:{}:flags=area", c.w, c.h, c.x, c.y, SIZE.0, SIZE.1);
+            let filter = format!(
+                "{rate},crop={}:{}:{}:{}:exact=1,scale={}:{}:flags=area",
+                c.w, c.h, c.x, c.y, SIZE.0, SIZE.1
+            );
             let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
             self.run(&args, false, &filter, SIZE.0 * SIZE.1 * 3, &mut |rgb| {
                 rgb.chunks_exact(3).for_each(|p| histogram[p[0].max(p[1]).max(p[2]) as usize] += 1);
@@ -170,13 +210,23 @@ impl<'a> Source<'a> {
     }
 
     /// Frames at the size and with the sharpening the style needs.
-    fn samples(&self, args: &[String], fps: Option<f64>, style: Style, look: &Look, mut each: impl FnMut(&[u8]) -> Result<bool>) -> Result<()> {
+    fn samples(
+        &self,
+        args: &[String],
+        fps: Option<f64>,
+        style: Style,
+        look: &Look,
+        mut each: impl FnMut(&[u8]) -> Result<bool>,
+    ) -> Result<()> {
         let (sx, sy) = style.samples();
         let (w, h) = (self.grid.cols as usize * sx, self.grid.rows as usize * sy);
         let c = self.crop;
         let fps = fps.map(|f| format!("fps={f},")).unwrap_or_default();
         let (kx, ky, s) = (2 * sx + 1, 2 * sy + 1, look.sharpen);
-        let filter = format!("{fps}crop={}:{}:{}:{}:exact=1,scale={w}:{h}:flags=area,format=gbrp,unsharp={kx}:{ky}:{s}:{kx}:{ky}:{s}", c.w, c.h, c.x, c.y);
+        let filter = format!(
+            "{fps}crop={}:{}:{}:{}:exact=1,scale={w}:{h}:flags=area,format=gbrp,unsharp={kx}:{ky}:{s}:{kx}:{ky}:{s}",
+            c.w, c.h, c.x, c.y
+        );
         self.run(args, fps.is_empty(), &filter, w * h * 3, &mut each)
     }
 
@@ -216,7 +266,16 @@ impl<'a> Source<'a> {
 /// Width, height and frames per second.
 fn probe(input: &Path) -> Result<(u32, u32, f64)> {
     let out = Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate", "-of", "csv=p=0"])
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,avg_frame_rate",
+            "-of",
+            "csv=p=0",
+        ])
         .arg(input)
         .output()
         .context("running ffprobe (is ffmpeg installed?)")?;
@@ -226,7 +285,11 @@ fn probe(input: &Path) -> Result<(u32, u32, f64)> {
     let parse = || {
         let (num, den) = f.get(2)?.split_once('/')?;
         let fps = num.parse::<f64>().ok()? / den.parse::<f64>().ok()?;
-        Some((f[0].parse().ok()?, f[1].parse().ok()?, if fps.is_finite() && fps > 0.0 { fps } else { 25.0 }))
+        Some((
+            f[0].parse().ok()?,
+            f[1].parse().ok()?,
+            if fps.is_finite() && fps > 0.0 { fps } else { 25.0 },
+        ))
     };
     parse().ok_or_else(|| anyhow!("no video in {}", input.display()))
 }
@@ -279,7 +342,9 @@ pub fn run(o: &Options, output: &Path) -> Result<Tone> {
     if progress {
         eprint!("\r");
     }
-    let result = result.and_then(|()| writer.finish()).and_then(|_| Ok(std::fs::rename(&partial, output)?));
+    let result = result
+        .and_then(|()| writer.finish())
+        .and_then(|_| Ok(std::fs::rename(&partial, output)?));
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }
@@ -301,7 +366,10 @@ pub fn compare(o: &CompareOptions) -> Result<()> {
         n => (n, n), // the original sits alone on the first row
     };
     let lines = (first + tiles).div_ceil(columns);
-    ensure!(columns * lines * w * h <= 150_000_000, "image too large; compare fewer styles or resolutions, or use --size 1920x1080");
+    ensure!(
+        columns * lines * w * h <= 150_000_000,
+        "image too large; compare fewer styles or resolutions, or use --size 1920x1080"
+    );
     let mut sheet = Image::new(columns * w, lines * (h + LABEL));
     let mut place = |i: usize, label: &str, tile: &Image| -> Result<()> {
         let (x, y) = (i % columns * w, i / columns * (h + LABEL));
@@ -317,7 +385,10 @@ pub fn compare(o: &CompareOptions) -> Result<()> {
             let src = Source::open(&o.input, &o.look, cols, screen)?;
             if i == first {
                 let (c, mut original) = (src.crop, None);
-                let filter = format!("crop={}:{}:{}:{}:exact=1,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:-1:-1", c.w, c.h, c.x, c.y);
+                let filter = format!(
+                    "crop={}:{}:{}:{}:exact=1,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:-1:-1",
+                    c.w, c.h, c.x, c.y
+                );
                 src.run(&at, true, &filter, w * h * 3, &mut |rgb| {
                     original = Some(Image::from_rgb(rgb, w, h));
                     Ok(false)
@@ -354,8 +425,22 @@ mod tests {
     #[test]
     fn grid_fills_the_screen() {
         let g = |cols| Grid::new(cols, (1920, 1080)).unwrap();
-        assert_eq!(g(480), Grid { cols: 480, rows: 216, cell: (4, 5) });
-        assert_eq!(g(360), Grid { cols: 384, rows: 155, cell: (5, 7) });
+        assert_eq!(
+            g(480),
+            Grid {
+                cols: 480,
+                rows: 216,
+                cell: (4, 5)
+            }
+        );
+        assert_eq!(
+            g(360),
+            Grid {
+                cols: 384,
+                rows: 155,
+                cell: (5, 7)
+            }
+        );
         for cols in 11..=960 {
             let (w, h) = g(cols).pixels();
             assert!(w >= 1920.0 && h >= 1080.0, "{cols}");
@@ -365,9 +450,25 @@ mod tests {
 
     #[test]
     fn different_aspect_ratio_crops_or_leaves_margins() {
-        let square = Crop { w: 1000, h: 1000, x: 10, y: 0 };
+        let square = Crop {
+            w: 1000,
+            h: 1000,
+            x: 10,
+            y: 0,
+        };
         let grid = Grid::new(480, (1920, 1080)).unwrap();
-        assert_eq!(grid.fit(square, Fit::Cover), (grid, Crop { w: 1000, h: 563, x: 10, y: 218 }));
+        assert_eq!(
+            grid.fit(square, Fit::Cover),
+            (
+                grid,
+                Crop {
+                    w: 1000,
+                    h: 563,
+                    x: 10,
+                    y: 218
+                }
+            )
+        );
         let (g, crop) = grid.fit(square, Fit::Contain);
         assert_eq!((g.cols, g.rows, crop), (270, 216, square));
     }

@@ -36,8 +36,19 @@ pub fn wallpapers() -> ArgValueCompleter {
     ArgValueCompleter::new(|current: &OsStr| {
         let typed = current.to_string_lossy();
         let files = crate::library_files().unwrap_or_default();
-        let names: Vec<_> = files.iter().map(|f| crate::name(f)).filter(|n| n.starts_with(&*typed)).map(CompletionCandidate::new).collect();
-        if names.is_empty() { PathCompleter::file().filter(|p| p.extension().is_some_and(|e| e == "asciiw")).complete(current) } else { names }
+        let names: Vec<_> = files
+            .iter()
+            .map(|f| crate::name(f))
+            .filter(|n| n.starts_with(&*typed))
+            .map(CompletionCandidate::new)
+            .collect();
+        if names.is_empty() {
+            PathCompleter::file()
+                .filter(|p| p.extension().is_some_and(|e| e == "asciiw"))
+                .complete(current)
+        } else {
+            names
+        }
     })
 }
 
@@ -45,7 +56,9 @@ pub fn wallpapers() -> ArgValueCompleter {
 pub fn monitors() -> ArgValueCandidates {
     ArgValueCandidates::new(|| {
         let list = crate::wallpaper::monitors().unwrap_or_default();
-        list.iter().map(|m| CompletionCandidate::new(&m.name).help(Some(format!("{}x{}", m.width, m.height).into()))).collect()
+        list.iter()
+            .map(|m| CompletionCandidate::new(&m.name).help(Some(format!("{}x{}", m.width, m.height).into())))
+            .collect()
     })
 }
 
@@ -53,7 +66,9 @@ pub fn monitors() -> ArgValueCandidates {
 pub fn busy_monitors() -> ArgValueCandidates {
     ArgValueCandidates::new(|| {
         let list = crate::control::running().unwrap_or_default();
-        list.iter().map(|r| CompletionCandidate::new(&r.output).help(Some(crate::name(&r.wallpaper).into()))).collect()
+        list.iter()
+            .map(|r| CompletionCandidate::new(&r.output).help(Some(crate::name(&r.wallpaper).into())))
+            .collect()
     })
 }
 

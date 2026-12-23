@@ -30,12 +30,25 @@ impl Provider {
 }
 
 fn systemctl_ok(args: &[&str]) -> bool {
-    Command::new("systemctl").arg("--user").args(args).output().is_ok_and(|o| o.status.success())
+    Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
 fn systemctl(args: &[&str]) -> Result<()> {
-    let out = Command::new("systemctl").arg("--user").args(args).output().context("running systemctl; without systemd, use --provider xdg")?;
-    ensure!(out.status.success(), "systemctl --user {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    let out = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .output()
+        .context("running systemctl; without systemd, use --provider xdg")?;
+    ensure!(
+        out.status.success(),
+        "systemctl --user {}: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
     Ok(())
 }
 
@@ -75,7 +88,9 @@ NoDisplay=true
 /// Rejects characters that would have a special meaning in the generated files.
 fn checked(exe: &Path) -> Result<&str> {
     let ok = |s: &&str| !s.contains(['"', '\\', '%', '$', '`', '\n']);
-    exe.to_str().filter(ok).with_context(|| format!("program path not accepted for autostart: {exe:?}; install it in another folder"))
+    exe.to_str()
+        .filter(ok)
+        .with_context(|| format!("program path not accepted for autostart: {exe:?}; install it in another folder"))
 }
 
 pub fn enable(provider: Option<Provider>) -> Result<Value> {

@@ -46,7 +46,9 @@ enum Cmd {
     #[command(after_help = "Example:\n  kaban compare video.mp4 --at 5 -s contour,braille --cols 320,480,640 -o /tmp/comparison.png")]
     Compare(Box<convert::CompareOptions>),
     /// Convert a video or GIF and store it in the library
-    #[command(after_help = "Examples:\n  kaban convert video.mp4 -n hikari --style contour\n  kaban convert mouse.gif --gain 1.5 --crop 1100x618+158+80\n  kaban convert video.mp4 -n test --start 10 --duration 5 --mono '#33ff66'")]
+    #[command(
+        after_help = "Examples:\n  kaban convert video.mp4 -n hikari --style contour\n  kaban convert mouse.gif --gain 1.5 --crop 1100x618+158+80\n  kaban convert video.mp4 -n test --start 10 --duration 5 --mono '#33ff66'"
+    )]
     Convert(Box<convert::Options>),
     /// Show a wallpaper in the background, replacing the current one
     #[command(after_help = "Example:\n  kaban start hikari -o DP-3")]
@@ -94,7 +96,9 @@ enum Cmd {
         size: String,
     },
     /// Print the script that turns on Tab completion in a shell
-    #[command(after_help = "Examples:\n  kaban completions fish > ~/.config/fish/completions/kaban.fish\n  kaban completions bash >> ~/.bashrc\n  kaban completions zsh >> ~/.zshrc    # after compinit")]
+    #[command(
+        after_help = "Examples:\n  kaban completions fish > ~/.config/fish/completions/kaban.fish\n  kaban completions bash >> ~/.bashrc\n  kaban completions zsh >> ~/.zshrc    # after compinit"
+    )]
     Completions { shell: completions::Shell },
 }
 
@@ -137,7 +141,10 @@ fn library() -> Result<PathBuf> {
 }
 
 fn in_library(name: &str) -> Result<PathBuf> {
-    ensure!(!name.is_empty() && !name.starts_with('.') && !name.contains('/'), "invalid name: {name:?}");
+    ensure!(
+        !name.is_empty() && !name.starts_with('.') && !name.contains('/'),
+        "invalid name: {name:?}"
+    );
     Ok(library()?.join(format!("{name}.asciiw")))
 }
 
@@ -148,11 +155,22 @@ fn resolve(wallpaper: &str) -> Result<PathBuf> {
     }
     let names: Vec<_> = library_files()?.iter().map(|p| name(p)).collect();
     let path = in_library(wallpaper).ok().filter(|p| p.is_file());
-    path.with_context(|| format!("wallpaper {wallpaper:?} not found; in the library: [{}]. Create one with `convert`", names.join(", ")))
+    path.with_context(|| {
+        format!(
+            "wallpaper {wallpaper:?} not found; in the library: [{}]. Create one with `convert`",
+            names.join(", ")
+        )
+    })
 }
 
 fn library_files() -> Result<Vec<PathBuf>> {
-    let mut files: Vec<_> = std::fs::read_dir(library()?).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "asciiw")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(library()?)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "asciiw"))
+        .collect();
     files.sort();
     Ok(files)
 }
@@ -171,7 +189,10 @@ fn describe(path: &Path) -> Result<Value> {
 }
 
 fn snapshot(wallpaper: &Path, output: &Path, frame: u32, size: &str) -> Result<()> {
-    let parse = || size.split_once('x').and_then(|(w, h)| Some((w.parse::<u16>().ok()? as usize, h.parse::<u16>().ok()? as usize)));
+    let parse = || {
+        size.split_once('x')
+            .and_then(|(w, h)| Some((w.parse::<u16>().ok()? as usize, h.parse::<u16>().ok()? as usize)))
+    };
     let (w, h) = parse().context("use --size WIDTHxHEIGHT")?;
     let mut reader = Reader::open(wallpaper)?;
     ensure!(frame < reader.header.frames, "the wallpaper has {} frames", reader.header.frames);
@@ -188,14 +209,21 @@ fn check_outputs(outputs: &[String]) -> Result<()> {
     let monitors = wallpaper::monitors()?;
     let names: Vec<_> = monitors.iter().map(|m| m.name.as_str()).collect();
     for o in outputs {
-        ensure!(names.contains(&o.as_str()), "monitor {o:?} not found; available: {}", names.join(", "));
+        ensure!(
+            names.contains(&o.as_str()),
+            "monitor {o:?} not found; available: {}",
+            names.join(", ")
+        );
     }
     Ok(())
 }
 
 fn status() -> Result<Value> {
     let list = control::running()?;
-    Ok(list.iter().map(|r| json!({"output": r.output, "name": name(&r.wallpaper), "path": r.wallpaper, "pid": r.pid})).collect())
+    Ok(list
+        .iter()
+        .map(|r| json!({"output": r.output, "name": name(&r.wallpaper), "path": r.wallpaper, "pid": r.pid}))
+        .collect())
 }
 
 /// Fails only if nothing opened: on an error, systemd would also kill the ones that did open.
@@ -203,13 +231,21 @@ fn restore() -> Result<Value> {
     let entries = memory::load()?;
     let mut failed = Vec::new();
     for e in &entries {
-        let outputs = if e.outputs.iter().any(|o| o == control::ALL) { &[][..] } else { &e.outputs[..] };
+        let outputs = if e.outputs.iter().any(|o| o == control::ALL) {
+            &[][..]
+        } else {
+            &e.outputs[..]
+        };
         let opened = Reader::open(&e.wallpaper).and_then(|_| control::start(&e.wallpaper, outputs));
         if let Err(err) = opened {
             failed.push(format!("{} on {}: {err:#}", e.wallpaper.display(), e.outputs.join(", ")));
         }
     }
-    ensure!(failed.is_empty() || failed.len() < entries.len(), "no wallpaper was reopened; pick another one with `start`. {}", failed.join("; "));
+    ensure!(
+        failed.is_empty() || failed.len() < entries.len(),
+        "no wallpaper was reopened; pick another one with `start`. {}",
+        failed.join("; ")
+    );
     failed.iter().for_each(|f| eprintln!("warning: {f}"));
     status()
 }
@@ -268,10 +304,21 @@ fn run(command: Cmd) -> Result<Value> {
             }
             Autostart::Status => autostart::status()?,
         },
-        Cmd::List => library_files()?.iter().map(|f| describe(f).unwrap_or_else(|e| json!({"name": name(f), "path": f, "error": e.to_string()}))).collect(),
+        Cmd::List => library_files()?
+            .iter()
+            .map(|f| describe(f).unwrap_or_else(|e| json!({"name": name(f), "path": f, "error": e.to_string()})))
+            .collect(),
         Cmd::Info { wallpaper } => describe(&resolve(&wallpaper)?)?,
-        Cmd::Monitors => wallpaper::monitors()?.iter().map(|m| json!({"output": m.name, "width": m.width, "height": m.height, "scale": m.scale})).collect(),
-        Cmd::Snapshot { wallpaper, image, frame, size } => {
+        Cmd::Monitors => wallpaper::monitors()?
+            .iter()
+            .map(|m| json!({"output": m.name, "width": m.width, "height": m.height, "scale": m.scale}))
+            .collect(),
+        Cmd::Snapshot {
+            wallpaper,
+            image,
+            frame,
+            size,
+        } => {
             snapshot(&resolve(&wallpaper)?, &image, frame, &size)?;
             json!({"image": image})
         }
@@ -284,7 +331,11 @@ fn text(v: &Value) -> String {
     match v {
         Value::Array(items) if items.is_empty() => "(none)".into(),
         Value::Array(items) => items.iter().map(text).collect::<Vec<_>>().join("\n"),
-        Value::Object(fields) => fields.iter().map(|(k, v)| format!("{k}: {}", plain(v))).collect::<Vec<_>>().join("  "),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(k, v)| format!("{k}: {}", plain(v)))
+            .collect::<Vec<_>>()
+            .join("  "),
         v => plain(v),
     }
 }
