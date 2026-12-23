@@ -1,7 +1,7 @@
 # TODO
 
-- [ ] Publicar para outras pessoas, nesta ordem: release com binário estático (musl) pelo
-  GitHub Actions, `install.sh` (adaptar o do AAD), `kaban-wallpaper-bin` no AUR.
+- [ ] Publicar: tornar o repositório público e enviar a tag `v0.1.0`. O `install.sh` só funciona depois disso.
+- [ ] `kaban-wallpaper-bin` no AUR, com o binário da release.
 - [ ] Imagens de exemplo sem direitos autorais.
 - [ ] Testar em outros compositores (Hyprland, Sway, KDE). Até agora, só niri.
 - [ ] Comparar com o [mojie](https://github.com/notwld/mojie), que tem proposta parecida.

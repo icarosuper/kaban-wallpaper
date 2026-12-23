@@ -16,6 +16,12 @@ cargo fmt                 # antes de commitar (precisa de `rustup component add 
 cargo install --path .    # atualiza o `kaban` do sistema
 ```
 
+## Release
+
+Suba a versão no `Cargo.toml`, commite e envie a tag `vX.Y.Z` igual a ela. O `.github/workflows/release.yml` testa,
+compila com musl (binário estático) e publica. `scripts/package.sh` monta o pacote. O `install.sh` depende dos nomes
+`kaban-linux-ARQUITETURA.tar.gz` e `.sha256`: não mude um sem o outro.
+
 ## Mapa
 
 | Arquivo | Responsabilidade |

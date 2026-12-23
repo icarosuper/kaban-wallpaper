@@ -10,7 +10,15 @@ mudaram, e não abre contexto na GPU.
 
 - Wayland, em um compositor com `wlr-layer-shell` (testado só no niri). X11 e GNOME não funcionam
 - `ffmpeg` e `ffprobe`, apenas para converter e para o `snapshot`
-- Rust, para instalar o comando `kaban`: `cargo install --path .`
+
+## Instalação
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/icarosuper/kaban-wallpaper/master/install.sh | bash
+```
+
+Baixa a última release (x86_64 ou aarch64), confere o checksum e instala em `~/.local/bin`. Rode de novo para atualizar.
+Para compilar, com Rust: `cargo install --path .`
 
 ## Uso
 
