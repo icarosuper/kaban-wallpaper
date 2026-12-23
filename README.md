@@ -1,17 +1,64 @@
 # Kaban
 
-Converts videos and GIFs into colored ASCII and shows them as animated wallpapers on Wayland.
+![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
+![Wayland](https://img.shields.io/badge/Wayland-wlr--layer--shell-ffbc00)
+![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-The video is converted once into an `.asciiw` file, which stores only characters and colors.
-Playback has no video to decode: the program draws the characters on the CPU, only the ones that
-changed, and never opens a GPU context.
+**Your favorite video as a living ASCII wallpaper.** No GPU context, no video decoding, about 17 MB of RAM.
+
+![Kaban watching the sunset, drawn in braille characters](docs/images/hero.webp)
+
+Kaban converts a video or GIF once into characters and colors, then draws only the characters that change.
+Named after Kaban, from *Kemono Friends*.
+
+## Gallery
+
+The sunset above, from *Kemono Friends*, is `braille`. Each one below uses another style.
+
+**`blocks`** · *Seitokai ni mo Ana wa Aru!*
+
+![A girl with her eyes closed among cherry blossoms](docs/images/seitokai.webp)
+
+**`brightness`** · *Blue Archive*
+
+![Hikari in an elevator](docs/images/blue-archive.webp)
+
+**`contour`** · *Monogatari*
+
+![Nadeko winking in a red cap](docs/images/monogatari.webp)
+
+The same frame in every style, straight from `kaban compare --cols 120` · *Sound! Euphonium*
+
+![The original frame and the five styles side by side](docs/images/styles.webp)
+
+Up close, it is all characters (`brightness`):
+
+![Close-up of the hat, showing the individual characters](docs/images/closeup.webp)
+
+| Style | Look |
+|---|---|
+| `brightness` | Classic ASCII: the brighter the area, the fuller the character |
+| `contour` | Outlines over a darkened fill |
+| `lines` | Outlines only, on an empty background |
+| `blocks` | Solid blocks, pixel art look |
+| `braille` | Dots, the most detailed |
+
+## Why Kaban
+
+- **Five styles, compared before you convert.** `kaban compare` puts the same frame in every style in a single image.
+- **It looks after the picture.** The tone is measured over the whole video, so dark ones are brightened without drifting
+  between scenes, and a hint of color behind the characters keeps them vivid.
+- **It leaves the GPU to your games.** The process uses no VRAM and sleeps when the compositor stops asking for frames.
+- **Made for AI agents too.** No command asks questions, errors say what to do, there is `--json`, and `kaban guide`
+  teaches an agent the whole workflow.
+- **Set and forget.** One wallpaper per monitor, restored at login with `kaban autostart enable`.
 
 ## Requirements
 
-- Wayland, on a compositor with `wlr-layer-shell` (tested only on niri). X11 and GNOME do not work
+- A Wayland compositor with `wlr-layer-shell`. X11 and GNOME do not work
 - `ffmpeg` and `ffprobe`, only for converting and for `snapshot`
 
-## Installation
+## Install
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/icarosuper/kaban-wallpaper/master/install.sh | bash
@@ -30,56 +77,66 @@ kaban completions bash >> ~/.bashrc
 kaban completions zsh >> ~/.zshrc    # must come after compinit
 ```
 
-## Usage
+## Quick start
 
 ```sh
-kaban compare video.mp4 --at 5                  # image with every style
-kaban convert video.mp4 -n name --style contour # saves to ~/.local/share/kaban
-kaban start name -o DP-3                        # without -o, uses every monitor
-kaban status
-kaban stop
-kaban autostart enable                          # comes back automatically at login
+kaban compare video.mp4 --at 5                          # an image with every style
+kaban convert video.mp4 -n name -s braille --cols 480   # saves to ~/.local/share/kaban
+kaban start name                                        # -o DP-3 picks a monitor
 ```
 
-Every command has `--help`. For AI agents there are `kaban guide` and the `--json` option.
+More columns mean more detail and smaller characters. `kaban convert --help` lists every setting (crop, excerpt, tone,
+colors, characters...), and `kaban guide` says which one to change when the result looks off.
 
-Styles (`--style`): `brightness`, `contour`, `lines`, `blocks` and `braille`.
+## The numbers
 
-The tone is measured over the whole video, and dark ones are brightened. Useful `convert` settings (all of them in `convert --help`):
+Kaban was born because two Wallpaper Engine wallpapers were taking about 2 GB of VRAM, leaving too little for gaming.
 
-| Option | Effect |
+| Playing at 1080p, 30 fps | Kaban |
 |---|---|
-| `--cols 480` | More columns = more detail, smaller characters. Rows follow from the monitor size |
-| `--fit contain` | Shows the whole video, with margins, instead of cropping to fill |
-| `--start 10 --duration 5` | Uses only an excerpt |
-| `--crop 1100x618+158+80` | Crops the original |
-| `--gain 1.5` | Brightens, on top of the automatic tone |
-| `--contrast 1.6` | Manual tone: lower brightens, higher darkens |
-| `--bg 0` | Characters over a plain background, without the color behind them (default: 0.3) |
-| `--ramp " .oO@"` | Chooses the characters, in any order |
-| `--sharpen 1` | Sharpens the lines |
-| `--edge 0.1` | Lower = more outlines |
-| `--mono "#33ff66"` | A single color |
+| VRAM in the process | 0 MB |
+| VRAM added to the compositor | ~10 MB |
+| RAM (Pss) | ~17 MB |
+| CPU time per frame | ~0.5 ms, out of the 33 ms each frame lasts |
 
-## Code
+CPU percentages depend on the machine, so here is the same video on the same one (Ryzen 7 7800X3D):
 
-- `src/format.rs`: the `.asciiw` format (described at the top of the file)
-- `src/convert.rs`: video → `.asciiw`
-- `src/style.rs`: the conversion styles
-- `src/control.rs`: background playback (`start`, `stop`, `status`)
-- `src/memory.rs`: what `restore` should reopen
-- `src/autostart.rs`: starting with the session (systemd or XDG)
-- `src/completions.rs`: Tab completion
-- `src/guide.md`: text of the `guide` command
-- `src/render.rs`: character drawing
-- `src/wallpaper.rs`: Wayland
+| CPU time per second of video | | |
+|---|---|---|
+| **Kaban, everything included** | **16 ms** | **1x** |
+| Only decoding it, 1080p at 30 fps (H.264, in software) | 94 ms | 6x |
+| Only decoding the original, 4K at 60 fps (H.264, in software) | 527 ms | 33x |
+
+A video player can move that decoding to the GPU, but then it takes up VRAM. Measured on niri; the method and every
+result are in [docs/optimization.md](docs/optimization.md).
+
+## Under the hood
+
+Written in **Rust**. The release is a single static binary, with the font embedded.
+
+- **No GPU, on purpose.** Finished pixels go to the compositor through shared memory (`wl_shm`), without OpenGL or Vulkan.
+- **Its own file format.** `.asciiw` stores only the cells that changed, XORed with the previous frame and compressed with
+  zstd. That made files 25 to 31% smaller than storing whole grids. It is read as a stream, one frame in memory at a time.
+- **Outlines that survive anime.** A thin line has two edges in opposite directions, which cancel out in an average
+  gradient. Kaban uses a structure tensor, where they do not.
+- **Characters measured by ink.** Each tone uses the character whose drawn area, at that size, comes closest to it.
+- **What did not work is written down too.** Redrawing a smaller area made niri use *more* CPU, because the number of
+  rectangles weighs more than their size.
+
+The reasons behind the design are in [docs/decisions.md](docs/decisions.md).
 
 ## Limitations
 
-- Fractional scaling: works, but may be slightly blurry.
-- Rotated monitors: pass the size with `--size`.
-- On a compositor with neither systemd nor XDG autostart, put `kaban restore` in its own autostart.
-- The font is fixed (Liberation Mono Bold, embedded; license in `assets/`).
+- Fractional scaling works, but may be slightly blurry.
+- On rotated monitors, pass the size with `--size`.
+- Without systemd or XDG autostart, put `kaban restore` in your compositor's own autostart.
+
+## Credits
+
+Blue Archive belongs to NEXON Games and Yostar, Kemono Friends to the Kemono Friends Project, *Monogatari* to Nisio Isin,
+Kodansha, Aniplex and Shaft, *Seitokai ni mo Ana wa Aru!* to Muchimaro, Kodansha and Aniplex, and *Sound! Euphonium* to
+Ayano Takeda, Takarajimasha and Kyoto Animation. The images here only demonstrate the program, which is not affiliated with
+any of them.
 
 ## License
 

@@ -110,6 +110,21 @@ Nozomi braille 480, 30 fps, 1280x768, CPU of one core (averages of 2 to 3 measur
 
 In other words, ~0.1 point more, with or without the color. The image is identical in both versions, and the file size is the same.
 
+## Compared with decoding the video
+
+CPU time per second of video, on a Ryzen 7 7800X3D, with Nozomi. A percentage of one core only means something on the machine
+where it was measured; the ratio travels better, although it also varies between processors.
+
+| Work | CPU time | Ratio |
+|---|---|---|
+| kaban, `braille` with 480 columns, 1080p at 30 fps (whole process) | ~16 ms | 1x |
+| Decoding the video at 1080p and 30 fps (H.264, CRF 18) | ~94 ms | 6x |
+| Decoding the original, 4K at 60 fps (H.264) | ~527 ms | 33x |
+
+kaban: `schedstat`, three 8 s runs (15.7 to 16.2 ms). Decoding: user + system time of `ffmpeg -re -i VIDEO -f null -`, in software,
+at playback speed; two 15 s runs at 1080p (with `-threads 1`) and one 10 s run at 4K. It does not include showing the video. The
+compositor's cost is not in any of the rows.
+
 ## How to measure
 
 - **Memory:** `Pss` and `Pss_Anon` in `/proc/PID/smaps_rollup`. Compare on the same monitor: the buffers depend on its size.
