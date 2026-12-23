@@ -115,9 +115,10 @@ impl Renderer {
 /// Opacidade do pixel (x, y, largura, altura), tudo em fração da célula.
 type Coverage = Box<dyn Fn(f32, f32, f32, f32) -> f32>;
 
-/// Blocos e braille são desenhados aqui: preenchem a célula toda e não dependem da fonte.
+/// Espaço, blocos e braille são desenhados aqui: preenchem a célula toda e não dependem da fonte.
 fn drawn(c: char) -> Option<Coverage> {
     match c {
+        ' ' => Some(Box::new(|_, _, _, _| 0.0)),
         '░' => Some(Box::new(|_, _, _, _| 0.25)),
         '▒' => Some(Box::new(|_, _, _, _| 0.5)),
         '▓' => Some(Box::new(|_, _, _, _| 0.75)),
@@ -141,19 +142,33 @@ fn drawn(c: char) -> Option<Coverage> {
 }
 
 fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
+    let mut out = vec![0u16; glyphs.len() * cw * ch];
+    let mut from_font = Vec::new();
+    for (cell, &c) in out.chunks_mut(cw * ch).zip(glyphs) {
+        let Some(alpha) = drawn(c) else {
+            from_font.push((cell, c));
+            continue;
+        };
+        for (i, a) in cell.iter_mut().enumerate() {
+            *a = (alpha((i % cw) as f32 / cw as f32, (i / cw) as f32 / ch as f32, 1.0 / cw as f32, 1.0 / ch as f32) * 256.0) as u16;
+        }
+    }
+    // Abrir a fonte custa uns 6 MB: só quando algum caractere precisa dela.
+    if !from_font.is_empty() {
+        rasterize(from_font, cw, ch)?;
+        release_free_memory();
+    }
+    Ok(out)
+}
+
+/// Desenha com a fonte os caracteres dados, cada um na sua célula.
+fn rasterize(glyphs: Vec<(&mut [u16], char)>, cw: usize, ch: usize) -> Result<()> {
     let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("fonte: {e}"))?;
     // O maior tamanho cuja largura cabe na célula; na vertical, centraliza pelo "#".
     let size = cw as f32 / font.metrics('#', 100.0).advance_width * 100.0;
     let reference = font.metrics('#', size);
     let baseline = (ch as i32 + reference.height as i32) / 2 + reference.ymin;
-    let mut out = vec![0u16; glyphs.len() * cw * ch];
-    for (cell, &c) in out.chunks_mut(cw * ch).zip(glyphs) {
-        if let Some(alpha) = drawn(c) {
-            for (i, a) in cell.iter_mut().enumerate() {
-                *a = (alpha((i % cw) as f32 / cw as f32, (i / cw) as f32 / ch as f32, 1.0 / cw as f32, 1.0 / ch as f32) * 256.0) as u16;
-            }
-            continue;
-        }
+    for (cell, c) in glyphs {
         ensure!(font.lookup_glyph_index(c) != 0, "a fonte não tem o caractere {c:?}");
         let (m, bitmap) = font.rasterize(c, size);
         // Sobe o que passaria da borda de baixo, como o "_".
@@ -166,7 +181,19 @@ fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
             }
         }
     }
-    Ok(out)
+    Ok(())
+}
+
+/// Devolve ao sistema a memória já liberada: a glibc guardaria a da fonte enquanto o wallpaper rodasse.
+fn release_free_memory() {
+    #[cfg(target_env = "gnu")]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: a função pode ser chamada a qualquer momento e só mexe em memória livre.
+        unsafe { malloc_trim(0) };
+    }
 }
 
 pub fn rgb565(r: u8, g: u8, b: u8) -> u16 {
