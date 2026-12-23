@@ -2,6 +2,7 @@
 name = "kaban-wallpaper"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 publish = false
 description = "Converte vídeos e GIFs em ASCII e os exibe como wallpaper animado no Wayland"
 

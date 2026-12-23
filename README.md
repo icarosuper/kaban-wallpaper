@@ -59,3 +59,7 @@ Ajustes úteis no `convert` (todos em `convert --help`):
 - Monitores girados: informe o tamanho com `--size`.
 - Em compositor sem systemd nem XDG autostart, ponha `kaban restore` no autostart dele.
 - A fonte é fixa (Liberation Mono Bold, embutida; licença em `assets/`).
+
+## Licença
+
+[GPL-3.0](LICENSE). A fonte Liberation Mono, embutida no programa, tem licença própria (SIL OFL 1.1, em `assets/`).
