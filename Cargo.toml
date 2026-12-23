@@ -1,0 +1,26 @@
+[package]
+name = "kaban-wallpaper"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Converte vídeos e GIFs em ASCII e os exibe como wallpaper animado no Wayland"
+
+[[bin]]
+name = "kaban"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+fontdue = "0.9"
+memmap2 = "0.9"
+rustix = { version = "1", features = ["event", "fs", "process"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+zstd = { version = "0.13", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

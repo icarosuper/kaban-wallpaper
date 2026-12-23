@@ -1,0 +1,367 @@
+//! Os métodos de conversão: escolhem o caractere e a cor de cada célula.
+
+use crate::format::Cell;
+use crate::render::rgb565;
+use clap::{Args, ValueEnum};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Style {
+    /// Clássico: quanto mais claro, mais cheio o caractere
+    Brightness,
+    /// Contornos em | / - \ _ sobre o preenchimento por brilho escurecido
+    Contour,
+    /// Só os contornos, sem preenchimento
+    Lines,
+    /// Blocos ░▒▓█
+    Blocks,
+    /// Pontos braille: 8 por caractere, o mais detalhado
+    Braille,
+}
+
+/// Ajustes de aparência, comuns a `convert` e `compare`.
+#[derive(Args, Clone)]
+pub struct Look {
+    /// Tamanho da tela em pixels, ex.: 1920x1080 [padrão: o do maior monitor]
+    #[arg(long, value_parser = parse_size)]
+    pub size: Option<(u32, u32)>,
+    /// O que fazer se a proporção do vídeo for diferente da tela
+    #[arg(long, value_enum, default_value_t = Fit::Cover)]
+    pub fit: Fit,
+    /// Recorte do original: LARGURAxALTURA+X+Y
+    #[arg(long, value_parser = parse_crop)]
+    pub crop: Option<Crop>,
+    /// Clareia a imagem (1 = original)
+    #[arg(long, default_value_t = 1.0)]
+    pub gain: f32,
+    /// Acima de 1, separa mais claros e escuros
+    #[arg(long, default_value_t = 1.6)]
+    pub contrast: f32,
+    /// Realce dos traços (0 = desligado)
+    #[arg(long, default_value_t = 1.0, value_parser = parse_sharpen)]
+    pub sharpen: f32,
+    /// Contraste mínimo para virar contorno; menor = mais linhas (contour e lines)
+    #[arg(long, default_value_t = 0.1)]
+    pub edge: f32,
+    /// Caracteres do preenchimento, do escuro ao claro
+    #[arg(long)]
+    ramp: Option<String>,
+    /// Usa uma cor só, ex.: "#33ff66"
+    #[arg(long, value_parser = parse_color)]
+    mono: Option<[u8; 3]>,
+    /// Cor de fundo
+    #[arg(long, default_value = "#000000", value_parser = parse_color)]
+    pub background: [u8; 3],
+    /// Ignora variações de cor até este valor (0 a 255); reduz tremulação e uso de CPU
+    #[arg(long, default_value_t = 8)]
+    smooth: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Fit {
+    /// Preenche a tela, cortando as sobras do vídeo
+    Cover,
+    /// Mostra o vídeo inteiro, com margens
+    Contain,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crop {
+    pub w: u32,
+    pub h: u32,
+    pub x: u32,
+    pub y: u32,
+}
+
+fn parse_crop(s: &str) -> Result<Crop, String> {
+    let n: Vec<u32> = s.split(['x', '+']).map(str::parse).collect::<Result<_, _>>().map_err(|e: std::num::ParseIntError| e.to_string())?;
+    match n[..] {
+        [w, h, x, y] if w > 0 && h > 0 => Ok(Crop { w, h, x, y }),
+        _ => Err("use LARGURAxALTURA+X+Y".into()),
+    }
+}
+
+fn parse_size(s: &str) -> Result<(u32, u32), String> {
+    let parse = || s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    parse().filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h)).ok_or("use LARGURAxALTURA, de 64 a 16384".into())
+}
+
+fn parse_sharpen(s: &str) -> Result<f32, String> {
+    s.parse().ok().filter(|v| (0.0..=5.0).contains(v)).ok_or("use um valor de 0 a 5".into())
+}
+
+fn parse_color(s: &str) -> Result<[u8; 3], String> {
+    let hex = s.trim_start_matches('#');
+    let v = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6).ok_or("use #rrggbb")?;
+    let [_, r, g, b] = v.to_be_bytes();
+    Ok([r, g, b])
+}
+
+/// Contornos, na ordem em que entram na lista de caracteres.
+const EDGES: [char; 5] = ['|', '/', '-', '\\', '_'];
+/// Brilho do preenchimento sob os contornos (×256).
+const FILL_UNDER_CONTOUR: u32 = 180;
+/// Matriz de Bayer 2×4 para os pontos braille, em 1/16.
+const DITHER: [[f32; 2]; 4] = [[1.0, 9.0], [13.0, 5.0], [3.0, 11.0], [15.0, 7.0]];
+/// Bit de cada ponto braille, por linha e coluna.
+pub const BRAILLE_BITS: [[u8; 2]; 4] = [[0, 3], [1, 4], [2, 5], [6, 7]];
+
+impl Style {
+    /// Amostras de imagem por célula (largura, altura).
+    pub fn samples(self) -> (usize, usize) {
+        match self {
+            Style::Brightness | Style::Blocks => (1, 1),
+            Style::Contour | Style::Lines => (3, 4),
+            Style::Braille => (2, 4),
+        }
+    }
+
+    pub fn glyphs(self, look: &Look) -> Vec<char> {
+        let ramp = |default: &str| look.ramp.as_deref().unwrap_or(default).chars().collect::<Vec<_>>();
+        match self {
+            Style::Brightness => ramp(" .:-=+*#%@"),
+            Style::Contour => [ramp(" .:-=+*#%@"), EDGES.to_vec()].concat(),
+            Style::Lines => [vec![' '], EDGES.to_vec()].concat(),
+            Style::Blocks => ramp(" ░▒▓█"),
+            Style::Braille => ('\u{2800}'..='\u{28ff}').collect(),
+        }
+    }
+}
+
+pub struct Mapper {
+    style: Style,
+    cols: usize,
+    /// Tom de saída (0 a 1) para cada brilho.
+    tone: [f32; 256],
+    /// Fator de cor (×256) conforme o canal mais forte: clareia sem estourar nem mudar o tom.
+    boost: [u32; 256],
+    blank: Vec<bool>,
+    /// Quantos caracteres são do preenchimento; os contornos vêm depois.
+    fill: usize,
+    mono: Option<[u8; 3]>,
+    smooth: u8,
+    edge: f32,
+    /// Cor de origem usada em cada célula, para a suavização.
+    last: Vec<[u8; 3]>,
+    /// Contorno ou desenho braille de cada célula.
+    shape: Vec<Option<u8>>,
+    pub cells: Vec<Cell>,
+}
+
+impl Mapper {
+    pub fn new(style: Style, look: &Look, cols: usize, rows: usize) -> Self {
+        let glyphs = style.glyphs(look);
+        let level = |v: usize| (v as f32 * look.gain / 255.0).min(1.0);
+        Self {
+            style,
+            cols,
+            tone: std::array::from_fn(|v| level(v).powf(look.contrast)),
+            // O expoente < 1 compensa o fundo que aparece entre as letras.
+            boost: std::array::from_fn(|v| (level(v.max(1)).powf(0.7) * 255.0 / v.max(1) as f32 * 256.0) as u32),
+            fill: match style {
+                Style::Contour | Style::Lines => glyphs.len() - EDGES.len(),
+                _ => glyphs.len(),
+            },
+            blank: glyphs.iter().map(|&c| c.is_whitespace() || c == '\u{2800}').collect(),
+            mono: look.mono,
+            smooth: look.smooth,
+            edge: look.edge,
+            last: vec![[0; 3]; cols * rows],
+            shape: vec![None; cols * rows],
+            cells: vec![Cell::UNDRAWN; cols * rows],
+        }
+    }
+
+    /// Atualiza `cells` a partir de uma imagem RGB com `samples()` pixels por célula.
+    pub fn frame(&mut self, rgb: &[u8]) {
+        let (sx, sy) = self.style.samples();
+        let width = self.cols * sx;
+        let edges = matches!(self.style, Style::Contour | Style::Lines).then(|| self.edges(rgb));
+        for i in 0..self.cells.len() {
+            let (x0, y0) = (i % self.cols * sx, i / self.cols * sy);
+            let pixel = |x: usize, y: usize| {
+                let p = ((y0 + y) * width + x0 + x) * 3;
+                [rgb[p], rgb[p + 1], rgb[p + 2]]
+            };
+            let mut sum = [0u32; 3];
+            for y in 0..sy {
+                for x in 0..sx {
+                    pixel(x, y).iter().zip(&mut sum).for_each(|(&v, s)| *s += v as u32);
+                }
+            }
+            let mean = sum.map(|s| (s / (sx * sy) as u32) as u8);
+            let shape = match &edges {
+                Some(e) => e[i],
+                None if self.style == Style::Braille => Some(self.dots(self.shape[i].unwrap_or(0), pixel)),
+                None => None,
+            };
+            let steady = mean.iter().zip(&self.last[i]).all(|(a, b)| a.abs_diff(*b) <= self.smooth);
+            if steady && shape == self.shape[i] && self.cells[i] != Cell::UNDRAWN {
+                continue;
+            }
+            self.last[i] = mean;
+            self.shape[i] = shape;
+            self.cells[i] = self.cell(mean, shape);
+        }
+    }
+
+    fn cell(&self, rgb: [u8; 3], shape: Option<u8>) -> Cell {
+        // Brilho pelo canal mais forte, para cores saturadas não sumirem.
+        let max = rgb[0].max(rgb[1]).max(rgb[2]);
+        let fill = ((self.tone[max as usize] * self.fill as f32) as usize).min(self.fill - 1);
+        let (glyph, strength) = match (self.style, shape) {
+            (Style::Braille, Some(dots)) => (dots as usize, self.boost[max as usize]),
+            // Contorno na cor local, no brilho máximo: linhas escuras sumiriam no fundo.
+            (_, Some(edge)) => (self.fill + edge as usize, 255 * 256 / max.max(1) as u32),
+            (Style::Contour, None) => (fill, self.boost[max as usize] * FILL_UNDER_CONTOUR >> 8),
+            _ => (fill, self.boost[max as usize]),
+        };
+        if self.blank[glyph] {
+            return Cell { glyph: glyph as u16, color: 0 };
+        }
+        let scale = |c: [u8; 3], k: u32| c.map(|v| ((v as u32 * k) >> 8).min(255) as u8);
+        let [r, g, b] = match self.mono {
+            Some(c) if self.style == Style::Contour && shape.is_none() => scale(c, FILL_UNDER_CONTOUR),
+            Some(c) => c,
+            None => scale(rgb, strength),
+        };
+        Cell { glyph: glyph as u16, color: rgb565(r, g, b) }
+    }
+
+    /// Acende os pontos por pontilhamento; `old` dá inércia, para não cintilar.
+    fn dots(&self, old: u8, pixel: impl Fn(usize, usize) -> [u8; 3]) -> u8 {
+        let mut out = 0;
+        for (y, row) in BRAILLE_BITS.iter().enumerate() {
+            for (x, &bit) in row.iter().enumerate() {
+                let [r, g, b] = pixel(x, y);
+                let was_on = old >> bit & 1 == 1;
+                let inertia = self.smooth as f32 / 255.0 * if was_on { 0.5 } else { -0.5 };
+                if self.tone[r.max(g).max(b) as usize] + inertia > DITHER[y][x] / 16.0 {
+                    out |= 1 << bit;
+                }
+            }
+        }
+        out
+    }
+
+    /// Contorno de cada célula, pela direção dominante do gradiente (Sobel).
+    fn edges(&self, rgb: &[u8]) -> Vec<Option<u8>> {
+        let (sx, sy) = self.style.samples();
+        let (w, h) = (self.cols * sx, self.cells.len() / self.cols * sy);
+        let luma: Vec<f32> = rgb.chunks_exact(3).map(|p| (p[0] as f32 * 0.299 + p[1] as f32 * 0.587 + p[2] as f32 * 0.114) / 255.0).collect();
+
+        /// Soma dos produtos do gradiente: lados opostos de um traço fino não se cancelam.
+        #[derive(Clone, Copy, Default)]
+        struct Tensor {
+            xx: f32,
+            yy: f32,
+            xy: f32,
+            /// Altura média do contorno na célula, ponderada pela força.
+            y: f32,
+        }
+        let mut cells = vec![Tensor::default(); self.cells.len()];
+        for y in 1..h.saturating_sub(1) {
+            let (up, mid, down) = (&luma[(y - 1) * w..y * w], &luma[y * w..(y + 1) * w], &luma[(y + 1) * w..(y + 2) * w]);
+            for x in 1..w - 1 {
+                let gx = (up[x + 1] + 2.0 * mid[x + 1] + down[x + 1] - up[x - 1] - 2.0 * mid[x - 1] - down[x - 1]) / 4.0;
+                let gy = (down[x - 1] + 2.0 * down[x] + down[x + 1] - up[x - 1] - 2.0 * up[x] - up[x + 1]) / 4.0;
+                let t = &mut cells[y / sy * self.cols + x / sx];
+                t.xx += gx * gx;
+                t.yy += gy * gy;
+                t.xy += gx * gy;
+                t.y += (gx * gx + gy * gy) * ((y % sy) as f32 + 0.5) / sy as f32;
+            }
+        }
+        let n = (sx * sy) as f32;
+        let force = |t: &Tensor| ((t.xx + t.yy) / n).sqrt();
+        let rows = self.cells.len() / self.cols;
+        (0..cells.len())
+            .map(|i| {
+                let t = &cells[i];
+                let f = force(t);
+                // Um contorno que já existe só some com folga, para não piscar.
+                let min = self.edge * if self.shape[i].is_some() { 0.75 } else { 1.0 };
+                let coherence = ((t.xx - t.yy).powi(2) + 4.0 * t.xy * t.xy).sqrt() / (t.xx + t.yy).max(1e-9);
+                if f < min || coherence < 0.35 {
+                    return None;
+                }
+                // Ângulo do gradiente em passos de 45°: 0 → linha vertical, 2 → horizontal.
+                let angle = 0.5 * (2.0 * t.xy).atan2(t.xx - t.yy);
+                let step = (angle / std::f32::consts::FRAC_PI_4).round() as i32;
+                let step = step.rem_euclid(4);
+                // Afina: fica só a célula mais forte na direção do gradiente.
+                let (dx, dy) = [(1, 0), (1, 1), (0, 1), (-1, 1)][step as usize];
+                let (col, row) = ((i % self.cols) as i32, (i / self.cols) as i32);
+                let neighbor = |s: i32| {
+                    let (c, r) = (col + dx * s, row + dy * s);
+                    let inside = (0..self.cols as i32).contains(&c) && (0..rows as i32).contains(&r);
+                    if inside { force(&cells[r as usize * self.cols + c as usize]) } else { 0.0 }
+                };
+                if neighbor(-1) > f || neighbor(1) >= f {
+                    return None;
+                }
+                let low = t.y / (t.xx + t.yy) > 0.65;
+                Some(if step == 2 && low { 4 } else { step as u8 })
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        look: Look,
+    }
+
+    fn look() -> Look {
+        Cli::parse_from(["teste"]).look
+    }
+
+    /// Converte uma imagem em tons de cinza definida por `f(x, y)`, em amostras.
+    fn convert(style: Style, cols: usize, rows: usize, f: impl Fn(usize, usize) -> u8) -> Vec<char> {
+        let (sx, sy) = style.samples();
+        let rgb: Vec<u8> = (0..rows * sy).flat_map(|y| (0..cols * sx).map(move |x| (x, y))).flat_map(|(x, y)| [f(x, y); 3]).collect();
+        let mut m = Mapper::new(style, &look(), cols, rows);
+        m.frame(&rgb);
+        let glyphs = style.glyphs(&look());
+        m.cells.iter().map(|c| glyphs[c.glyph as usize]).collect()
+    }
+
+    #[test]
+    fn le_recorte_e_cor() {
+        assert_eq!(parse_crop("1100x618+158+80"), Ok(Crop { w: 1100, h: 618, x: 158, y: 80 }));
+        assert!(parse_crop("10x10").is_err());
+        assert!(parse_crop("0x10+0+0").is_err());
+        assert_eq!(parse_color("#33ff66"), Ok([0x33, 0xff, 0x66]));
+        assert!(parse_color("verde").is_err());
+    }
+
+    #[test]
+    fn brilho_e_braille_vao_do_vazio_ao_cheio() {
+        for (style, empty, full) in [(Style::Brightness, ' ', '@'), (Style::Blocks, ' ', '█'), (Style::Braille, '\u{2800}', '\u{28ff}')] {
+            assert!(convert(style, 4, 4, |_, _| 0).iter().all(|&c| c == empty), "{style:?}");
+            assert!(convert(style, 4, 4, |_, _| 255).iter().all(|&c| c == full), "{style:?}");
+        }
+    }
+
+    #[test]
+    fn contorno_segue_a_direcao_da_borda() {
+        let only = |f: &dyn Fn(usize, usize) -> bool| {
+            let mut c = convert(Style::Lines, 12, 9, |x, y| if f(x, y) { 255 } else { 0 });
+            c.retain(|&c| c != ' ');
+            c.sort();
+            c.dedup();
+            c
+        };
+        assert_eq!(only(&|x, _| x >= 19), ['|']);
+        assert_eq!(only(&|x, y| x + y >= 36), ['/']);
+        assert_eq!(only(&|x, y| x >= y), ['\\']);
+        let h = only(&|_, y| y >= 18);
+        assert!(h == ['-'] || h == ['_'], "{h:?}");
+        assert!(only(&|_, _| true).is_empty());
+    }
+}

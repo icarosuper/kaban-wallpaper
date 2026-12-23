@@ -1,0 +1,43 @@
+# Decisões
+
+## Desenhar na CPU, com memória compartilhada
+
+O projeto nasceu porque dois wallpapers do Wallpaper Engine ocupavam cerca de 2 GB de VRAM e faltava memória para
+jogar. Medido com um vídeo 4K a 60 fps: 992 MB decodificando na GPU e 299 MB na CPU. O resto era o contexto gráfico
+e o player. Por isso o Kaban não usa OpenGL nem Vulkan: entrega pixels prontos por `wl_shm`.
+
+## Guardar caracteres, não imagens
+
+Um GIF ou MP4 com as letras desenhadas traria de volta o player e a decodificação. O `.asciiw` guarda, por célula, um
+caractere (1 byte) e uma cor (RGB565, 2 bytes). Cada quadro é um XOR com o anterior, tudo em um fluxo zstd.
+A leitura em fluxo mantém um só quadro na memória; o preço é não poder pular para um ponto do vídeo.
+
+## Redesenhar só o que mudou
+
+São dois buffers, e cada um lembra o que tem desenhado. O `--smooth` ignora variações pequenas de cor na conversão, o que
+reduz a cintilação, o tamanho do arquivo e a CPU.
+
+## Pausar com o compositor
+
+Um quadro só é produzido depois que o compositor pede o próximo (`wl_surface.frame`). Se ele parar de pedir,
+o programa dorme. Na volta, não tenta recuperar o atraso.
+
+## Grade calculada pela tela, com células inteiras
+
+Letras com tamanho fracionário dariam padrões irregulares, visíveis no braille e nos blocos. Então `--cols` é
+aproximado: a largura da célula é arredondada e colunas e linhas são recalculadas para cobrir a tela. O que passar
+da borda (menos de uma célula) é cortado. Em outra tela, o arquivo é ajustado e pode ter margens.
+
+## Contorno por tensor de estrutura
+
+Traço de anime é fino e tem duas bordas de sentidos opostos, que se cancelariam em uma média do gradiente. A soma dos
+produtos do gradiente (tensor) não se cancela. Depois, só a célula mais forte na direção do gradiente vira contorno.
+
+## Braille e blocos desenhados pelo programa
+
+Não dependem da fonte e preenchem a célula inteira.
+
+## Travas em vez de arquivos de PID
+
+Cada `play` mantém travado (`flock`) um arquivo por monitor em `$XDG_RUNTIME_DIR/kaban`. A trava some com o processo,
+mesmo se ele cair, então `status` nunca mostra algo que já morreu.
