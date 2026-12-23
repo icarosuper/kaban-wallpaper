@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] Publicar para outras pessoas, nesta ordem: licença (GPL3, como o AAD?), release com binário estático (musl) pelo
+- [ ] Publicar para outras pessoas, nesta ordem: release com binário estático (musl) pelo
   GitHub Actions, `install.sh` (adaptar o do AAD), `kaban-wallpaper-bin` no AUR.
 - [ ] Imagens de exemplo sem direitos autorais.
 - [ ] Testar em outros compositores (Hyprland, Sway, KDE). Até agora, só niri.
