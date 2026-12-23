@@ -47,6 +47,10 @@ Up close, it is all characters (`brightness`):
 | `blocks` | Solid blocks, pixel art look |
 | `braille` | Dots, the most detailed |
 
+## Why I made this
+
+I made this because Wallpaper Engine was using like 2gb of VRAM, which made Path of Exile 2 crash, lmao. Then a friend dared me to make an ASCII version of wallpaper engine and I did.
+
 ## Why Kaban
 
 - **Five styles, compared before you convert.** `kaban compare` puts the same frame in every style in a single image.
