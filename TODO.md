@@ -1,6 +1,5 @@
 # TODO
 
-- [ ] Publish: make the repository public and push the `v0.1.0` tag. `install.sh` only works after that.
 - [ ] `kaban-wallpaper-bin` on the AUR, with the release binary.
 - [ ] Screenshot of a real desktop, with windows open, for the README gallery.
 - [ ] Test on other compositors (Hyprland, Sway, KDE). So far, only niri.
