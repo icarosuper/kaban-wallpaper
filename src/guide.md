@@ -73,6 +73,16 @@ The default is a systemd user service; where systemd does not manage the graphic
 in ~/.config/autostart (`--provider xdg`). On a compositor with neither, put `kaban restore` in
 its own autostart. Run `enable` again if the executable moves to another folder.
 
+## Tab completion
+
+For the user's terminal; it also suggests wallpapers and monitors. `install.sh` already does it for fish.
+
+- fish:  kaban completions fish > ~/.config/fish/completions/kaban.fish   (create the folder if needed)
+- bash:  kaban completions bash >> ~/.bashrc
+- zsh:   kaban completions zsh >> ~/.zshrc   (must come after `compinit`)
+
+Run it only once: updating kaban updates the suggestions.
+
 ## niri overview
 
 By default, the wallpaper shows up as a thumbnail in each workspace. To keep it still and whole

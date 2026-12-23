@@ -20,6 +20,16 @@ curl -fsSL https://raw.githubusercontent.com/icarosuper/kaban-wallpaper/master/i
 Downloads the latest release (x86_64 or aarch64), verifies the checksum and installs to `~/.local/bin`. Run it again to update.
 To build it yourself, with Rust: `cargo install --path .`
 
+### Tab completion
+
+Suggests commands, options, wallpapers and monitors. The installer turns it on for fish. In other cases, run once:
+
+```sh
+mkdir -p ~/.config/fish/completions && kaban completions fish > ~/.config/fish/completions/kaban.fish
+kaban completions bash >> ~/.bashrc
+kaban completions zsh >> ~/.zshrc    # must come after compinit
+```
+
 ## Usage
 
 ```sh
@@ -59,6 +69,7 @@ The tone is measured over the whole video, and dark ones are brightened. Useful 
 - `src/control.rs`: background playback (`start`, `stop`, `status`)
 - `src/memory.rs`: what `restore` should reopen
 - `src/autostart.rs`: starting with the session (systemd or XDG)
+- `src/completions.rs`: Tab completion
 - `src/guide.md`: text of the `guide` command
 - `src/render.rs`: character drawing
 - `src/wallpaper.rs`: Wayland
