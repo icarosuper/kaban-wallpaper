@@ -1,7 +1,9 @@
+mod autostart;
 mod control;
 mod convert;
 mod format;
 mod image;
+mod memory;
 mod render;
 mod style;
 mod wallpaper;
@@ -56,8 +58,16 @@ enum Cmd {
     },
     /// Mostra o que está sendo exibido e onde
     Status,
-    /// Exibe um wallpaper até ser interrompido (para o autostart do compositor)
+    /// Exibe um wallpaper até ser interrompido, sem ir para segundo plano
     Play(Target),
+    /// Reabre os wallpapers do último `start`, como estavam antes de reiniciar
+    Restore,
+    /// Faz os wallpapers voltarem sozinhos ao entrar na sessão
+    #[command(after_help = "Exemplo:\n  kaban autostart enable")]
+    Autostart {
+        #[command(subcommand)]
+        action: Autostart,
+    },
     /// Lista os wallpapers da biblioteca
     List,
     /// Mostra os dados de um wallpaper
@@ -82,6 +92,21 @@ enum Cmd {
     },
 }
 
+#[derive(Subcommand)]
+enum Autostart {
+    /// Ativa o início com a sessão, para este executável
+    #[command(after_help = "Exemplo:\n  kaban autostart enable --provider xdg")]
+    Enable {
+        /// Quem inicia [padrão: systemd, se ele controla a sessão gráfica; senão, xdg]
+        #[arg(long, value_enum)]
+        provider: Option<autostart::Provider>,
+    },
+    /// Desativa, sem tirar o que está na tela
+    Disable,
+    /// Mostra se está ativo e o que será reaberto
+    Status,
+}
+
 #[derive(clap::Args)]
 struct Target {
     /// Nome na biblioteca ou caminho de um .asciiw
@@ -91,13 +116,17 @@ struct Target {
     outputs: Vec<String>,
 }
 
-fn library() -> Result<PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME")
+/// Pasta do padrão XDG: a da variável ou, sem ela, `default` dentro da home.
+fn xdg_dir(var: &str, default: &str) -> Result<PathBuf> {
+    std::env::var_os(var)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
-        .context("HOME não definido")?;
-    Ok(data.join("kaban"))
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(default)))
+        .context("HOME não definido")
+}
+
+fn library() -> Result<PathBuf> {
+    Ok(xdg_dir("XDG_DATA_HOME", ".local/share")?.join("kaban"))
 }
 
 fn in_library(name: &str) -> Result<PathBuf> {
@@ -162,6 +191,22 @@ fn status() -> Result<Value> {
     Ok(list.iter().map(|r| json!({"output": r.output, "name": name(&r.wallpaper), "path": r.wallpaper, "pid": r.pid})).collect())
 }
 
+/// Só dá erro se nada abriu: com erro, o systemd encerraria também os que abriram.
+fn restore() -> Result<Value> {
+    let entries = memory::load()?;
+    let mut failed = Vec::new();
+    for e in &entries {
+        let outputs = if e.outputs.iter().any(|o| o == control::ALL) { &[][..] } else { &e.outputs[..] };
+        let opened = Reader::open(&e.wallpaper).and_then(|_| control::start(&e.wallpaper, outputs));
+        if let Err(err) = opened {
+            failed.push(format!("{} em {}: {err:#}", e.wallpaper.display(), e.outputs.join(", ")));
+        }
+    }
+    ensure!(failed.is_empty() || failed.len() < entries.len(), "nenhum wallpaper reaberto; escolha outro com `start`. {}", failed.join("; "));
+    failed.iter().for_each(|f| eprintln!("aviso: {f}"));
+    status()
+}
+
 fn run(command: Cmd) -> Result<Value> {
     Ok(match command {
         Cmd::Guide => {
@@ -189,10 +234,13 @@ fn run(command: Cmd) -> Result<Value> {
             Reader::open(&path)?;
             check_outputs(&t.outputs)?;
             control::start(&path, &t.outputs)?;
+            memory::started(&path, &t.outputs)?;
             status()?
         }
         Cmd::Stop { outputs } => {
-            let stopped = control::stop(|r| outputs.is_empty() || outputs.contains(&r.output))?;
+            let which = |o: &str| outputs.is_empty() || outputs.iter().any(|x| x == o);
+            let stopped = control::stop(which)?;
+            memory::stopped(which)?;
             json!({"stopped": stopped.iter().map(|r| &r.output).collect::<Vec<_>>()})
         }
         Cmd::Status => status()?,
@@ -202,6 +250,15 @@ fn run(command: Cmd) -> Result<Value> {
             wallpaper::run(&path, t.outputs)?;
             Value::Null
         }
+        Cmd::Restore => restore()?,
+        Cmd::Autostart { action } => match action {
+            Autostart::Enable { provider } => autostart::enable(provider)?,
+            Autostart::Disable => {
+                autostart::disable()?;
+                autostart::status()?
+            }
+            Autostart::Status => autostart::status()?,
+        },
         Cmd::List => library_files()?.iter().map(|f| describe(f).unwrap_or_else(|e| json!({"name": name(f), "path": f, "error": e.to_string()}))).collect(),
         Cmd::Info { wallpaper } => describe(&resolve(&wallpaper)?)?,
         Cmd::Monitors => wallpaper::monitors()?.iter().map(|m| json!({"output": m.name, "width": m.width, "height": m.height, "scale": m.scale})).collect(),
@@ -227,6 +284,7 @@ fn plain(v: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Array(items) if items.is_empty() => "(nenhum)".into(),
         Value::Array(items) => items.iter().map(plain).collect::<Vec<_>>().join(", "),
+        Value::Object(_) => format!("[{}]", text(v)),
         v => v.to_string(),
     }
 }

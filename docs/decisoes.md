@@ -41,3 +41,17 @@ Não dependem da fonte e preenchem a célula inteira.
 
 Cada `play` mantém travado (`flock`) um arquivo por monitor em `$XDG_RUNTIME_DIR/kaban`. A trava some com o processo,
 mesmo se ele cair, então `status` nunca mostra algo que já morreu.
+
+## Início com a sessão pelo `restore`
+
+O serviço não sabe nomes de wallpaper nem de monitor: só roda `kaban restore`, que lê o que o último `start` deixou em
+`~/.local/state/kaban/wallpapers.json`. Trocar de wallpaper não exige mexer no serviço. O próprio programa gera o arquivo
+do serviço, então funciona igual em qualquer forma de instalar.
+
+O serviço é `oneshot` com `RemainAfterExit`: sem isso, o systemd encerraria os `play` assim que o `restore` terminasse.
+Pelo mesmo motivo, o `restore` só devolve erro se nenhum wallpaper abriu.
+
+## Sem X11
+
+Seria um segundo backend inteiro, sem um equivalente direto ao pedido de quadro do Wayland, que é o que permite dormir
+quando a tela está oculta.

@@ -8,7 +8,7 @@ mudaram, e não abre contexto na GPU.
 
 ## Requisitos
 
-- Compositor com `wlr-layer-shell` (testado só no niri)
+- Wayland, em um compositor com `wlr-layer-shell` (testado só no niri). X11 e GNOME não funcionam
 - `ffmpeg` e `ffprobe`, apenas para converter e para o `snapshot`
 - Rust, para instalar o comando `kaban`: `cargo install --path .`
 
@@ -20,6 +20,7 @@ kaban convert video.mp4 -n nome --style contour # salva em ~/.local/share/kaban
 kaban start nome -o DP-3                        # sem -o, usa todos os monitores
 kaban status
 kaban stop
+kaban autostart enable                          # volta sozinho ao entrar na sessão
 ```
 
 Todos os comandos têm `--help`. Para agentes de IA há o `kaban guide` e a opção `--json`.
@@ -46,6 +47,8 @@ Ajustes úteis no `convert` (todos em `convert --help`):
 - `src/convert.rs`: vídeo → `.asciiw`
 - `src/style.rs`: os métodos de conversão
 - `src/control.rs`: exibição em segundo plano (`start`, `stop`, `status`)
+- `src/memory.rs`: o que reabrir no `restore`
+- `src/autostart.rs`: início com a sessão (systemd ou XDG)
 - `src/guide.md`: texto do comando `guide`
 - `src/render.rs`: desenho das letras
 - `src/wallpaper.rs`: Wayland
@@ -54,5 +57,5 @@ Ajustes úteis no `convert` (todos em `convert --help`):
 
 - Escala fracionária: funciona, mas pode ficar levemente borrado.
 - Monitores girados: informe o tamanho com `--size`.
-- O wallpaper não volta sozinho após reiniciar: ponha `kaban play nome -o MONITOR` no autostart do compositor.
+- Em compositor sem systemd nem XDG autostart, ponha `kaban restore` no autostart dele.
 - A fonte é fixa (Liberation Mono Bold, embutida; licença em `assets/`).
