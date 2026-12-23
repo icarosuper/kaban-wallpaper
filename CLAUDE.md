@@ -27,6 +27,8 @@ cargo install --path .    # atualiza o `kaban` do sistema
 | `src/render.rs` | Desenha caracteres em pixels, na CPU |
 | `src/wallpaper.rs` | Wayland: monitores, superfícies, ritmo dos quadros |
 | `src/control.rs` | Segundo plano: `start`, `stop`, `status` |
+| `src/memory.rs` | O que `start` e `stop` deixaram em cada monitor, para o `restore` |
+| `src/autostart.rs` | `autostart`: serviço do systemd ou XDG autostart |
 | `src/image.rs` | Imagens do `compare` e do `snapshot` |
 | `src/guide.md` | Texto do `kaban guide` |
 

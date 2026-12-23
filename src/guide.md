@@ -47,6 +47,16 @@ Converter leva de segundos a poucos minutos, conforme a duração e a resoluçã
   erros de código 1 saem em stderr como {"error": "..."}.
 - Converter com um nome que já existe substitui o arquivo.
 - A biblioteca fica em ~/.local/share/kaban. Para apagar um wallpaper, apague o arquivo.
-- `start` substitui o wallpaper anterior do mesmo monitor e não volta sozinho após reiniciar.
-  Para iniciar com a sessão, coloque `kaban play NOME -o MONITOR` no autostart do
-  compositor.
+- `start` substitui o wallpaper anterior do mesmo monitor. Se um `start` usou vários monitores
+  (-o A -o B), trocar ou tirar um deles libera todos.
+
+## Iniciar com a sessão
+
+- Ative uma vez:   kaban autostart enable
+- Confira:         kaban autostart status --json   ("restores" = o que será reaberto)
+- Desative:        kaban autostart disable
+
+Volta o que estava no último `start` de cada monitor; `stop` faz esquecer, `play` não conta.
+O padrão é um serviço de usuário do systemd; onde ele não controla a sessão gráfica, um arquivo
+em ~/.config/autostart (`--provider xdg`). Em compositor sem nenhum dos dois, ponha
+`kaban restore` no autostart dele. Rode `enable` de novo se o executável mudar de pasta.

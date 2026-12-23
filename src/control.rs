@@ -72,9 +72,17 @@ pub fn running() -> Result<Vec<Running>> {
     Ok(list)
 }
 
-/// Encerra os wallpapers que `which` escolher e espera saírem.
-pub fn stop(which: impl Fn(&Running) -> bool) -> Result<Vec<Running>> {
-    let targets: Vec<_> = running()?.into_iter().filter(which).collect();
+/// Um `start` nesses monitores tira o que está em `current`?
+pub fn replaces(outputs: &[String], current: &str) -> bool {
+    outputs.is_empty() || current == ALL || outputs.iter().any(|o| o == current)
+}
+
+/// Encerra os wallpapers dos monitores que `which` escolher e espera saírem.
+/// Um processo pode ocupar vários monitores: nesse caso, todos eles são liberados.
+pub fn stop(which: impl Fn(&str) -> bool) -> Result<Vec<Running>> {
+    let mut targets = running()?;
+    let pids: Vec<_> = targets.iter().filter(|r| which(&r.output)).map(|r| r.pid).collect();
+    targets.retain(|r| pids.contains(&r.pid));
     for r in &targets {
         if let Some(pid) = Pid::from_raw(r.pid) {
             // Um mesmo processo pode ocupar vários monitores: "não existe" é normal.
@@ -94,7 +102,7 @@ pub fn stop(which: impl Fn(&Running) -> bool) -> Result<Vec<Running>> {
 
 /// Inicia `play` desligado do terminal, no lugar do que estiver nesses monitores.
 pub fn start(wallpaper: &Path, outputs: &[String]) -> Result<()> {
-    stop(|r| outputs.is_empty() || r.output == ALL || outputs.contains(&r.output))?;
+    stop(|o| replaces(outputs, o))?;
     let log = dir()?.with_extension("log");
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("play").arg(wallpaper.canonicalize()?);
