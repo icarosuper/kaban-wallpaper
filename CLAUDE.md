@@ -5,6 +5,8 @@ Repositório `kaban-wallpaper`, comando `kaban` (personagem de Kemono Friends).
 
 - **Como usar o programa:** rode `kaban guide` (texto em `src/guide.md`). Não repita esse conteúdo aqui.
 - **Por que as coisas são assim:** `docs/decisoes.md`. Leia antes de mudar formato, desenho ou Wayland.
+- **O que já foi medido para gastar menos:** `docs/otimizacao.md`. Leia antes de tentar otimizar; anote cada teste novo,
+  mesmo os que não derem certo.
 - **O que falta:** `TODO.md`.
 
 ## Comandos
@@ -71,7 +73,7 @@ awk '/^Pss:/' /proc/$(pgrep -f 'kaban play')/smaps_rollup
 WAYLAND_DEBUG=1 timeout 6 kaban play NOME -o MONITOR 2>&1 | grep -c 'commit'   # ~ fps × 6
 ```
 
-Referência (Nozomi, 1080p, 30 fps, 23/12/2026): 0 MB de VRAM no processo, ~10 MB a mais no niri, ~22 MB de RAM
+Referência (Nozomi, 1080p, 30 fps, 23/12/2026): 0 MB de VRAM no processo, ~10 MB a mais no niri, ~17 MB de RAM
 e 1 a 3% de um núcleo.
 
 `start` substitui o wallpaper que o usuário está usando: ao terminar um teste, deixe como estava (`kaban status`).

@@ -3,8 +3,11 @@
 //! Cabeçalho (little-endian):
 //!   "ASCW" | versão u8 | colunas u16 | linhas u16 | célula larg. u8 | célula alt. u8
 //!   | fps×1000 u32 | quadros u32 | fundo RGB [u8; 3] | tamanho da lista em bytes u16 | caracteres em UTF-8
-//! Corpo: um único fluxo zstd. Cada quadro tem três planos de colunas×linhas bytes
-//! (caractere, cor baixa, cor alta em RGB565), em XOR com o quadro anterior.
+//! Corpo: um único fluxo zstd. Cada quadro guarda só as células que mudaram, em trechos:
+//!   tamanho da lista de trechos em bytes u32 | número de células u32 | lista de trechos | três planos
+//! Cada trecho são dois varints: quantas células pular desde o trecho anterior e quantas ele tem.
+//! Os planos (caractere, cor baixa, cor alta em RGB565) têm um byte por célula dos trechos, em XOR
+//! com o quadro anterior; antes do primeiro quadro, tudo é zero.
 //! Ler em fluxo mantém só um quadro na memória, seja qual for a duração do vídeo.
 
 use anyhow::{Context, Result, bail, ensure};
@@ -13,10 +16,11 @@ use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const MAGIC: &[u8; 4] = b"ASCW";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const MAX_CELLS: usize = 1 << 20;
 /// Janela de compressão de 4 MB: limita a memória de quem exibe.
 const WINDOW_LOG: u32 = 22;
+const CORRUPT: &str = "arquivo corrompido ou incompleto";
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Cell {
@@ -80,7 +84,7 @@ impl Header {
             bail!("não é um arquivo .asciiw");
         }
         let [version] = take(r)?;
-        ensure!(version == VERSION, "versão {version} do formato não suportada");
+        ensure!(version == VERSION, "versão {version} do formato não suportada; converta o vídeo de novo");
         let cols = u16::from_le_bytes(take(r)?);
         let rows = u16::from_le_bytes(take(r)?);
         let [cw, ch] = take(r)?;
@@ -99,8 +103,7 @@ impl Header {
 pub struct Writer {
     header: Header,
     enc: zstd::Encoder<'static, File>,
-    prev: Vec<u8>,
-    buf: Vec<u8>,
+    prev: Vec<Cell>,
 }
 
 impl Writer {
@@ -111,22 +114,44 @@ impl Writer {
         header.write(&mut file)?;
         let mut enc = zstd::Encoder::new(file, 15)?;
         enc.window_log(WINDOW_LOG)?;
-        let n = header.cells() * 3;
-        Ok(Self { header, enc, prev: vec![0; n], buf: vec![0; n] })
+        let prev = vec![Cell::default(); header.cells()];
+        Ok(Self { header, enc, prev })
     }
 
     pub fn frame(&mut self, cells: &[Cell]) -> Result<()> {
         let n = self.header.cells();
         ensure!(cells.len() == n, "quadro com tamanho errado");
-        for (i, c) in cells.iter().enumerate() {
-            let [lo, hi] = c.color.to_le_bytes();
-            for (plane, v) in [c.glyph as u8, lo, hi].into_iter().enumerate() {
-                let p = plane * n + i;
-                self.buf[p] = v ^ self.prev[p];
-                self.prev[p] = v;
+        let changed = |i: usize| i < n && cells[i] != self.prev[i];
+        let mut runs = Vec::new();
+        let mut planes: [Vec<u8>; 3] = Default::default();
+        let (mut i, mut end) = (0, 0);
+        while i < n {
+            if !changed(i) {
+                i += 1;
+                continue;
             }
+            // Uma célula igual entre duas alteradas entra no trecho: abrir outro custaria mais.
+            let start = i;
+            while changed(i) || changed(i + 1) {
+                i += 1;
+            }
+            write_varint(&mut runs, start - end);
+            write_varint(&mut runs, i - start);
+            for (new, old) in cells[start..i].iter().zip(&self.prev[start..i]) {
+                let [lo, hi] = (new.color ^ old.color).to_le_bytes();
+                planes[0].push((new.glyph ^ old.glyph) as u8);
+                planes[1].push(lo);
+                planes[2].push(hi);
+            }
+            end = i;
         }
-        self.enc.write_all(&self.buf)?;
+        self.enc.write_all(&(runs.len() as u32).to_le_bytes())?;
+        self.enc.write_all(&(planes[0].len() as u32).to_le_bytes())?;
+        self.enc.write_all(&runs)?;
+        for plane in &planes {
+            self.enc.write_all(plane)?;
+        }
+        self.prev.copy_from_slice(cells);
         self.header.frames += 1;
         Ok(())
     }
@@ -146,7 +171,8 @@ pub struct Reader {
     file: File,
     body: u64,
     dec: zstd::Decoder<'static, BufReader<File>>,
-    planes: Vec<u8>,
+    /// O quadro atual, como está no arquivo.
+    cells: Vec<Cell>,
     buf: Vec<u8>,
     next: u32,
 }
@@ -158,8 +184,8 @@ impl Reader {
         ensure!(header.frames > 0, "arquivo sem quadros (conversão interrompida?)");
         let body = file.stream_position()?;
         let dec = decoder(&file)?;
-        let n = header.cells() * 3;
-        Ok(Self { header, file, body, dec, planes: vec![0; n], buf: vec![0; n], next: 0 })
+        let cells = vec![Cell::default(); header.cells()];
+        Ok(Self { header, file, body, dec, cells, buf: vec![], next: 0 })
     }
 
     /// Lê o próximo quadro em `out`; depois do último, volta ao primeiro.
@@ -167,23 +193,73 @@ impl Reader {
         if self.next == self.header.frames {
             self.file.seek(SeekFrom::Start(self.body))?;
             self.dec = decoder(&self.file)?;
-            self.planes.fill(0);
+            self.cells.fill(Cell::default());
             self.next = 0;
         }
-        self.dec.read_exact(&mut self.buf).context("arquivo corrompido ou incompleto")?;
-        for (p, d) in self.planes.iter_mut().zip(&self.buf) {
-            *p ^= d;
-        }
+        let mut size = || -> Result<usize> {
+            let mut b = [0; 4];
+            self.dec.read_exact(&mut b).context(CORRUPT)?;
+            Ok(u32::from_le_bytes(b) as usize)
+        };
+        let (list, count) = (size()?, size()?);
+        // Antes de reservar memória: cada trecho tem ao menos uma célula e dois varints de até 3 bytes.
+        ensure!(count <= self.cells.len() && list <= count * 6, CORRUPT);
+        self.buf.resize(list + count * 3, 0);
+        self.dec.read_exact(&mut self.buf).context(CORRUPT)?;
+        let (runs, planes) = self.buf.split_at(list);
+        apply(&mut self.cells, runs, planes, count).context(CORRUPT)?;
         self.next += 1;
-        let (glyph, rest) = self.planes.split_at(self.header.cells());
-        let (lo, hi) = rest.split_at(self.header.cells());
+
         let last = self.header.glyphs.len() as u16 - 1;
-        for (i, c) in out.iter_mut().enumerate() {
+        for (o, c) in out.iter_mut().zip(&self.cells) {
             // min(): um arquivo malformado não pode apontar para fora da fonte
-            *c = Cell { glyph: (glyph[i] as u16).min(last), color: u16::from_le_bytes([lo[i], hi[i]]) };
+            *o = Cell { glyph: c.glyph.min(last), color: c.color };
         }
         Ok(())
     }
+}
+
+/// Aplica os trechos de um quadro; `None` se saírem da grade ou não baterem com `count`.
+fn apply(cells: &mut [Cell], mut runs: &[u8], planes: &[u8], count: usize) -> Option<()> {
+    let (glyph, color) = planes.split_at(count);
+    let (lo, hi) = color.split_at(count);
+    let (mut at, mut done) = (0, 0);
+    while !runs.is_empty() {
+        at += read_varint(&mut runs)?;
+        let len = read_varint(&mut runs)?;
+        let (run, part) = (cells.get_mut(at..at + len)?, done..done + len);
+        let values = glyph.get(part.clone())?.iter().zip(&lo[part.clone()]).zip(&hi[part]);
+        for (c, ((&g, &lo), &hi)) in run.iter_mut().zip(values) {
+            c.glyph ^= g as u16;
+            c.color ^= u16::from_le_bytes([lo, hi]);
+        }
+        at += len;
+        done += len;
+    }
+    (done == count).then_some(())
+}
+
+/// 7 bits por byte, do menos ao mais significativo; o bit alto indica que há mais.
+fn write_varint(out: &mut Vec<u8>, mut v: usize) {
+    while v >= 128 {
+        out.push(v as u8 | 128);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+/// No máximo 3 bytes, o suficiente para `MAX_CELLS`.
+fn read_varint(b: &mut &[u8]) -> Option<usize> {
+    let mut v = 0;
+    for shift in [0, 7, 14] {
+        let (&byte, rest) = b.split_first()?;
+        *b = rest;
+        v |= (byte as usize & 127) << shift;
+        if byte < 128 {
+            return Some(v);
+        }
+    }
+    None
 }
 
 fn decoder(file: &File) -> Result<zstd::Decoder<'static, BufReader<File>>> {
@@ -245,6 +321,42 @@ mod tests {
         let mut out = vec![Cell::default(); 6];
         Reader::open(&path).unwrap().next_frame(&mut out).unwrap();
         assert!(out.iter().all(|c| c.glyph == 3));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn varint_vai_e_volta() {
+        for v in [0, 1, 127, 128, 16_383, 16_384, MAX_CELLS] {
+            let mut b = Vec::new();
+            write_varint(&mut b, v);
+            assert_eq!(read_varint(&mut &b[..]), Some(v));
+        }
+        assert_eq!(read_varint(&mut &[128][..]), None);
+        assert_eq!(read_varint(&mut &[255, 255, 255, 1][..]), None);
+    }
+
+    #[test]
+    fn recusa_trechos_invalidos() {
+        // (trechos, número de células declarado) em uma grade de 6
+        let ok = |runs: &[u8], count: usize| apply(&mut [Cell::default(); 6], runs, &vec![1; count * 3], count).is_some();
+        assert!(ok(&[], 0));
+        assert!(ok(&[1, 2, 1, 2], 4));
+        assert!(!ok(&[5, 2], 2), "passa do fim da grade");
+        assert!(!ok(&[0, 3], 2), "mais células do que o declarado");
+        assert!(!ok(&[0, 1], 2), "menos células do que o declarado");
+        assert!(!ok(&[0], 0), "trecho pela metade");
+    }
+
+    #[test]
+    fn arquivo_estragado_da_erro_sem_travar() {
+        let path = temp("corrupt");
+        for (list, count) in [(u32::MAX, u32::MAX), (7, 1), (0, 7), (2, 6)] {
+            let mut file = File::create(&path).unwrap();
+            Header { frames: 1, ..header() }.write(&mut file).unwrap();
+            let body = [list.to_le_bytes(), count.to_le_bytes()].concat();
+            file.write_all(&zstd::encode_all(&body[..], 1).unwrap()).unwrap();
+            assert!(Reader::open(&path).unwrap().next_frame(&mut [Cell::default(); 6]).is_err(), "{list} {count}");
+        }
         std::fs::remove_file(path).unwrap();
     }
 }
