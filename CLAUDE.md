@@ -56,7 +56,8 @@ Flow: video → ffmpeg → `style` → `format` (file) → `render` → `wallpap
 - **`.asciiw` files come from third parties:** everything read from the header or the body must be validated.
 - Incompatible format change: bump `VERSION` in `format.rs`.
 - Commits follow `type: description` (`feat`, `fix`, `docs`, `chore`...).
-- Do not commit videos, converted wallpapers or images of them: they are copyrighted.
+- Do not commit videos or converted wallpapers: they are copyrighted. The exception is the short README samples in
+  `docs/images/`, credited in the README. Use at most 320 columns: at 480, braille shows bands when GitHub shrinks them.
 
 ## Checking a change
 
