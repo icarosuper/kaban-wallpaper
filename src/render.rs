@@ -82,7 +82,9 @@ impl Renderer {
     /// Rectangles that changed between two frames, at most one per row.
     pub fn damage(&self, a: &[Cell], b: &[Cell], mut add: impl FnMut(Rect)) {
         for (row, (a, b)) in a.chunks(self.cols).zip(b.chunks(self.cols)).enumerate() {
-            let Some(first) = a.iter().zip(b).position(|(a, b)| a != b) else { continue };
+            let Some(first) = a.iter().zip(b).position(|(a, b)| a != b) else {
+                continue;
+            };
             let last = a.iter().zip(b).rposition(|(a, b)| a != b).unwrap_or(first);
             add(Rect {
                 x: (self.x0 + first * self.cw) as i32,
@@ -147,7 +149,11 @@ fn drawn(c: char) -> Option<Coverage> {
                 };
                 let (col, ax) = overlap(x, w, 2.0, 0.12);
                 let (row, ay) = overlap(y, h, 4.0, 0.12);
-                if dots >> BRAILLE_BITS[row.min(3)][col.min(1)] & 1 == 1 { ax * ay } else { 0.0 }
+                if dots >> BRAILLE_BITS[row.min(3)][col.min(1)] & 1 == 1 {
+                    ax * ay
+                } else {
+                    0.0
+                }
             }))
         }
         _ => None,
@@ -163,7 +169,12 @@ fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
             continue;
         };
         for (i, a) in cell.iter_mut().enumerate() {
-            *a = (alpha((i % cw) as f32 / cw as f32, (i / cw) as f32 / ch as f32, 1.0 / cw as f32, 1.0 / ch as f32) * 256.0) as u16;
+            *a = (alpha(
+                (i % cw) as f32 / cw as f32,
+                (i / cw) as f32 / ch as f32,
+                1.0 / cw as f32,
+                1.0 / ch as f32,
+            ) * 256.0) as u16;
         }
     }
     // Opening the font costs about 6 MB: only do it when some character needs it.
@@ -177,7 +188,10 @@ fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
 /// How much each character fills the cell, from 0 (the emptiest in the list) to 1 (the fullest).
 pub fn ink(glyphs: &[char], (cw, ch): (u8, u8)) -> Result<Vec<f32>> {
     let (cw, ch) = (cw as usize, ch as usize);
-    let sums: Vec<f32> = atlas(glyphs, cw, ch)?.chunks(cw * ch).map(|g| g.iter().map(|&a| a as f32).sum()).collect();
+    let sums: Vec<f32> = atlas(glyphs, cw, ch)?
+        .chunks(cw * ch)
+        .map(|g| g.iter().map(|&a| a as f32).sum())
+        .collect();
     let (min, max) = sums.iter().fold((f32::MAX, 0f32), |(lo, hi), &s| (lo.min(s), hi.max(s)));
     Ok(sums.iter().map(|s| (s - min) / (max - min).max(1.0)).collect())
 }
@@ -231,7 +245,16 @@ mod tests {
     use super::*;
 
     fn header(cols: u16, rows: u16) -> Header {
-        Header { cols, rows, cell: (3, 4), fps_milli: 25_000, frames: 1, background: [0; 3], tint: 0, glyphs: " #@".chars().collect() }
+        Header {
+            cols,
+            rows,
+            cell: (3, 4),
+            fps_milli: 25_000,
+            frames: 1,
+            background: [0; 3],
+            tint: 0,
+            glyphs: " #@".chars().collect(),
+        }
     }
 
     #[test]
@@ -244,11 +267,17 @@ mod tests {
         let r = Renderer::new(&header(480, 203), 1920, 1080).unwrap();
         assert_eq!((r.cw, r.ch), (4, 5));
         // The last row overflows the screen by 5 pixels: it is clipped, without shrinking the characters or panicking.
-        let h = Header { cell: (5, 7), ..header(384, 155) };
+        let h = Header {
+            cell: (5, 7),
+            ..header(384, 155)
+        };
         let r = Renderer::new(&h, 1920, 1080).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (5, 7, 0, 0));
         r.draw(&mut vec![0; 1920 * 1080], &vec![Cell { glyph: 1, color: 0xffff }; 384 * 155]);
-        let h = Header { cell: (7, 9), ..header(275, 120) };
+        let h = Header {
+            cell: (7, 9),
+            ..header(275, 120)
+        };
         let r = Renderer::new(&h, 1920, 1080).unwrap();
         let mut px = vec![0; 1920 * 1080];
         r.draw(&mut px, &vec![Cell { glyph: 1, color: 0xffff }; 275 * 120]);
@@ -258,7 +287,11 @@ mod tests {
     #[test]
     fn background_gets_part_of_the_character_color() {
         let pixel = |tint, glyph| {
-            let h = Header { background: [0, 0, 100], tint, ..header(1, 1) };
+            let h = Header {
+                background: [0, 0, 100],
+                tint,
+                ..header(1, 1)
+            };
             let mut px = vec![0; 30 * 40];
             Renderer::new(&h, 30, 40).unwrap().draw(&mut px, &[Cell { glyph, color: 0xf800 }]);
             px[0]
@@ -295,6 +328,14 @@ mod tests {
         assert_ne!(draw(&[&a]), draw(&[&b]));
         let mut rects = Vec::new();
         r.damage(&a, &b, |d| rects.push(d));
-        assert_eq!(rects, [Rect { x: (r.x0 + 3 * r.cw) as i32, y: (r.y0 + 2 * r.ch) as i32, w: 5 * r.cw as i32, h: r.ch as i32 }]);
+        assert_eq!(
+            rects,
+            [Rect {
+                x: (r.x0 + 3 * r.cw) as i32,
+                y: (r.y0 + 2 * r.ch) as i32,
+                w: 5 * r.cw as i32,
+                h: r.ch as i32
+            }]
+        );
     }
 }

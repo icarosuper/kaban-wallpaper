@@ -77,7 +77,11 @@ pub struct Crop {
 }
 
 fn parse_crop(s: &str) -> Result<Crop, String> {
-    let n: Vec<u32> = s.split(['x', '+']).map(str::parse).collect::<Result<_, _>>().map_err(|e: std::num::ParseIntError| e.to_string())?;
+    let n: Vec<u32> = s
+        .split(['x', '+'])
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|e: std::num::ParseIntError| e.to_string())?;
     match n[..] {
         [w, h, x, y] if w > 0 && h > 0 => Ok(Crop { w, h, x, y }),
         _ => Err("use WIDTHxHEIGHT+X+Y".into()),
@@ -86,15 +90,23 @@ fn parse_crop(s: &str) -> Result<Crop, String> {
 
 fn parse_size(s: &str) -> Result<(u32, u32), String> {
     let parse = || s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-    parse().filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h)).ok_or("use WIDTHxHEIGHT, from 64 to 16384".into())
+    parse()
+        .filter(|(w, h)| (64..=16384).contains(w) && (64..=16384).contains(h))
+        .ok_or("use WIDTHxHEIGHT, from 64 to 16384".into())
 }
 
 fn parse_sharpen(s: &str) -> Result<f32, String> {
-    s.parse().ok().filter(|v| (0.0..=5.0).contains(v)).ok_or("use a value from 0 to 5".into())
+    s.parse()
+        .ok()
+        .filter(|v| (0.0..=5.0).contains(v))
+        .ok_or("use a value from 0 to 5".into())
 }
 
 fn parse_unit(s: &str) -> Result<f32, String> {
-    s.parse().ok().filter(|v| (0.0..=1.0).contains(v)).ok_or("use a value from 0 to 1".into())
+    s.parse()
+        .ok()
+        .filter(|v| (0.0..=1.0).contains(v))
+        .ok_or("use a value from 0 to 1".into())
 }
 
 fn parse_color(s: &str) -> Result<[u8; 3], String> {
@@ -157,7 +169,11 @@ impl Tone {
     const CONTRAST: f32 = 1.6;
 
     pub fn manual(contrast: f32) -> Self {
-        Self { black: 0.0, white: 255.0, contrast }
+        Self {
+            black: 0.0,
+            white: 255.0,
+            contrast,
+        }
     }
 
     /// Brightens dark videos until the median brightness reaches a midtone. Bright ones stay as they are:
@@ -166,7 +182,15 @@ impl Tone {
         let total: u64 = histogram.iter().sum();
         let at = |q: f64| {
             let mut left = (total as f64 * q) as u64;
-            histogram.iter().position(|&n| left < n || { left -= n; false }).unwrap_or(255) as f32
+            histogram
+                .iter()
+                .position(|&n| {
+                    left < n || {
+                        left -= n;
+                        false
+                    }
+                })
+                .unwrap_or(255) as f32
         };
         if total == 0 {
             return Self::manual(Self::CONTRAST);
@@ -175,7 +199,15 @@ impl Tone {
         let white = at(0.99).max(black + 30.0).min(255.0);
         let middle = ((at(0.5) - black) / (white - black)).clamp(0.02, 0.98);
         let contrast = 0.55f32.ln() / middle.ln();
-        if contrast >= Self::CONTRAST { Self::manual(Self::CONTRAST) } else { Self { black, white, contrast: contrast.max(0.6) } }
+        if contrast >= Self::CONTRAST {
+            Self::manual(Self::CONTRAST)
+        } else {
+            Self {
+                black,
+                white,
+                contrast: contrast.max(0.6),
+            }
+        }
     }
 
     fn level(&self, v: usize, gain: f32) -> f32 {
@@ -217,7 +249,11 @@ impl Mapper {
         let tone = std::array::from_fn(|v| level(v).powf(tone.contrast));
         // The character whose ink is closest to the tone.
         let ink = ink(&glyphs[..first_edge], cell)?;
-        let nearest = |t: f32| (0..first_edge).min_by(|&a, &b| (ink[a] - t).abs().total_cmp(&(ink[b] - t).abs())).unwrap_or(0);
+        let nearest = |t: f32| {
+            (0..first_edge)
+                .min_by(|&a, &b| (ink[a] - t).abs().total_cmp(&(ink[b] - t).abs()))
+                .unwrap_or(0)
+        };
         let tinted = look.tint(style) > 0;
         Ok(Self {
             style,
@@ -282,7 +318,10 @@ impl Mapper {
             _ => (fill, self.boost[max as usize]),
         };
         if self.blank[glyph] {
-            return Cell { glyph: glyph as u16, color: 0 };
+            return Cell {
+                glyph: glyph as u16,
+                color: 0,
+            };
         }
         let scale = |c: [u8; 3], k: u32| c.map(|v| ((v as u32 * k) >> 8).min(255) as u8);
         let [r, g, b] = match self.mono {
@@ -290,7 +329,10 @@ impl Mapper {
             Some(c) => c,
             None => scale(rgb, strength),
         };
-        Cell { glyph: glyph as u16, color: rgb565(r, g, b) }
+        Cell {
+            glyph: glyph as u16,
+            color: rgb565(r, g, b),
+        }
     }
 
     /// Lights the dots by dithering; `old` adds inertia, to avoid flicker.
@@ -313,7 +355,10 @@ impl Mapper {
     fn edges(&self, rgb: &[u8]) -> Vec<Option<u8>> {
         let (sx, sy) = self.style.samples();
         let (w, h) = (self.cols * sx, self.cells.len() / self.cols * sy);
-        let luma: Vec<f32> = rgb.chunks_exact(3).map(|p| (p[0] as f32 * 0.299 + p[1] as f32 * 0.587 + p[2] as f32 * 0.114) / 255.0).collect();
+        let luma: Vec<f32> = rgb
+            .chunks_exact(3)
+            .map(|p| (p[0] as f32 * 0.299 + p[1] as f32 * 0.587 + p[2] as f32 * 0.114) / 255.0)
+            .collect();
 
         /// Sum of gradient products: opposite sides of a thin line do not cancel out.
         #[derive(Clone, Copy, Default)]
@@ -326,7 +371,11 @@ impl Mapper {
         }
         let mut cells = vec![Tensor::default(); self.cells.len()];
         for y in 1..h.saturating_sub(1) {
-            let (up, mid, down) = (&luma[(y - 1) * w..y * w], &luma[y * w..(y + 1) * w], &luma[(y + 1) * w..(y + 2) * w]);
+            let (up, mid, down) = (
+                &luma[(y - 1) * w..y * w],
+                &luma[y * w..(y + 1) * w],
+                &luma[(y + 1) * w..(y + 2) * w],
+            );
             for x in 1..w - 1 {
                 let gx = (up[x + 1] + 2.0 * mid[x + 1] + down[x + 1] - up[x - 1] - 2.0 * mid[x - 1] - down[x - 1]) / 4.0;
                 let gy = (down[x - 1] + 2.0 * down[x] + down[x + 1] - up[x - 1] - 2.0 * up[x] - up[x + 1]) / 4.0;
@@ -360,7 +409,11 @@ impl Mapper {
                 let neighbor = |s: i32| {
                     let (c, r) = (col + dx * s, row + dy * s);
                     let inside = (0..self.cols as i32).contains(&c) && (0..rows as i32).contains(&r);
-                    if inside { force(&cells[r as usize * self.cols + c as usize]) } else { 0.0 }
+                    if inside {
+                        force(&cells[r as usize * self.cols + c as usize])
+                    } else {
+                        0.0
+                    }
                 };
                 if neighbor(-1) > f || neighbor(1) >= f {
                     return None;
@@ -390,7 +443,10 @@ mod tests {
     /// Converts a grayscale image defined by `f(x, y)`, in samples.
     fn convert(style: Style, cols: usize, rows: usize, f: impl Fn(usize, usize) -> u8) -> Vec<char> {
         let (sx, sy) = style.samples();
-        let rgb: Vec<u8> = (0..rows * sy).flat_map(|y| (0..cols * sx).map(move |x| (x, y))).flat_map(|(x, y)| [f(x, y); 3]).collect();
+        let rgb: Vec<u8> = (0..rows * sy)
+            .flat_map(|y| (0..cols * sx).map(move |x| (x, y)))
+            .flat_map(|(x, y)| [f(x, y); 3])
+            .collect();
         let mut m = Mapper::new(style, &look(), Tone::manual(1.6), (cols, rows), (6, 8)).unwrap();
         m.frame(&rgb);
         let glyphs = style.glyphs(&look());
@@ -399,7 +455,15 @@ mod tests {
 
     #[test]
     fn parses_crop_and_color() {
-        assert_eq!(parse_crop("1100x618+158+80"), Ok(Crop { w: 1100, h: 618, x: 158, y: 80 }));
+        assert_eq!(
+            parse_crop("1100x618+158+80"),
+            Ok(Crop {
+                w: 1100,
+                h: 618,
+                x: 158,
+                y: 80
+            })
+        );
         assert!(parse_crop("10x10").is_err());
         assert!(parse_crop("0x10+0+0").is_err());
         assert_eq!(parse_color("#33ff66"), Ok([0x33, 0xff, 0x66]));
@@ -408,7 +472,11 @@ mod tests {
 
     #[test]
     fn brightness_and_braille_go_from_empty_to_full() {
-        for (style, empty, full) in [(Style::Brightness, ' ', '@'), (Style::Blocks, ' ', '█'), (Style::Braille, '\u{2800}', '\u{28ff}')] {
+        for (style, empty, full) in [
+            (Style::Brightness, ' ', '@'),
+            (Style::Blocks, ' ', '█'),
+            (Style::Braille, '\u{2800}', '\u{28ff}'),
+        ] {
             assert!(convert(style, 4, 4, |_, _| 0).iter().all(|&c| c == empty), "{style:?}");
             assert!(convert(style, 4, 4, |_, _| 255).iter().all(|&c| c == full), "{style:?}");
         }
@@ -451,7 +519,10 @@ mod tests {
     #[test]
     fn character_order_does_not_matter() {
         let fill = |ramp: &str| {
-            let look = Look { ramp: Some(ramp.into()), ..look() };
+            let look = Look {
+                ramp: Some(ramp.into()),
+                ..look()
+            };
             let glyphs = Style::Brightness.glyphs(&look);
             let m = Mapper::new(Style::Brightness, &look, Tone::manual(1.0), (1, 1), (12, 16)).unwrap();
             m.fill.map(|g| glyphs[g as usize])
@@ -465,7 +536,14 @@ mod tests {
     fn tinted_background_by_default_except_lines_and_mono() {
         assert_eq!(look().tint(Style::Braille), 77);
         assert_eq!(look().tint(Style::Lines), 0);
-        assert_eq!(Look { mono: Some([1, 2, 3]), ..look() }.tint(Style::Braille), 0);
+        assert_eq!(
+            Look {
+                mono: Some([1, 2, 3]),
+                ..look()
+            }
+            .tint(Style::Braille),
+            0
+        );
         assert_eq!(Look { bg: Some(1.0), ..look() }.tint(Style::Lines), 255);
     }
 }

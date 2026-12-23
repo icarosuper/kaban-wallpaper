@@ -28,8 +28,16 @@ fn dir() -> Result<PathBuf> {
 }
 
 fn open(output: &str) -> Result<File> {
-    ensure!(!output.is_empty() && !output.contains('/') && !output.starts_with('.'), "invalid monitor: {output:?}");
-    Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir()?.join(output))?)
+    ensure!(
+        !output.is_empty() && !output.contains('/') && !output.starts_with('.'),
+        "invalid monitor: {output:?}"
+    );
+    Ok(OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir()?.join(output))?)
 }
 
 /// Registers this process as the owner of the monitor for as long as the returned file exists.
@@ -65,7 +73,11 @@ pub fn running() -> Result<Vec<Running>> {
         if let Some((pid, wallpaper)) = text.split_once('\n')
             && let Ok(pid) = pid.parse()
         {
-            list.push(Running { output, pid, wallpaper: wallpaper.into() });
+            list.push(Running {
+                output,
+                pid,
+                wallpaper: wallpaper.into(),
+            });
         }
     }
     list.sort_by(|a, b| a.output.cmp(&b.output));

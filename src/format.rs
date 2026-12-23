@@ -55,7 +55,12 @@ impl Header {
     }
 
     fn validate(&self) -> Result<()> {
-        ensure!(self.cells() > 0 && self.cells() <= MAX_CELLS, "invalid grid: {}x{}", self.cols, self.rows);
+        ensure!(
+            self.cells() > 0 && self.cells() <= MAX_CELLS,
+            "invalid grid: {}x{}",
+            self.cols,
+            self.rows
+        );
         ensure!(self.cell.0 > 0 && self.cell.1 > 0, "invalid cell aspect ratio");
         ensure!((100..=240_000).contains(&self.fps_milli), "invalid fps");
         ensure!(!self.glyphs.is_empty() && self.glyphs.len() <= 256, "invalid character list");
@@ -88,7 +93,10 @@ impl Header {
             bail!("not an .asciiw file");
         }
         let [version] = take(r)?;
-        ensure!(version == VERSION, "format version {version} is not supported; convert the video again");
+        ensure!(
+            version == VERSION,
+            "format version {version} is not supported; convert the video again"
+        );
         let cols = u16::from_le_bytes(take(r)?);
         let rows = u16::from_le_bytes(take(r)?);
         let [cw, ch] = take(r)?;
@@ -99,7 +107,16 @@ impl Header {
         let mut text = vec![0; u16::from_le_bytes(take(r)?) as usize];
         r.read_exact(&mut text).context("incomplete header")?;
         let glyphs = String::from_utf8(text).context("invalid characters")?.chars().collect();
-        let h = Header { cols, rows, cell: (cw, ch), fps_milli, frames, background, tint, glyphs };
+        let h = Header {
+            cols,
+            rows,
+            cell: (cw, ch),
+            fps_milli,
+            frames,
+            background,
+            tint,
+            glyphs,
+        };
         h.validate()?;
         Ok(h)
     }
@@ -190,7 +207,15 @@ impl Reader {
         let body = file.stream_position()?;
         let dec = decoder(&file)?;
         let cells = vec![Cell::default(); header.cells()];
-        Ok(Self { header, file, body, dec, cells, buf: vec![], next: 0 })
+        Ok(Self {
+            header,
+            file,
+            body,
+            dec,
+            cells,
+            buf: vec![],
+            next: 0,
+        })
     }
 
     /// Reads the next frame into `out`; after the last one, goes back to the first.
@@ -218,7 +243,10 @@ impl Reader {
         let last = self.header.glyphs.len() as u16 - 1;
         for (o, c) in out.iter_mut().zip(&self.cells) {
             // min(): a malformed file must not point outside the font
-            *o = Cell { glyph: c.glyph.min(last), color: c.color };
+            *o = Cell {
+                glyph: c.glyph.min(last),
+                color: c.color,
+            };
         }
         Ok(())
     }
@@ -278,7 +306,16 @@ mod tests {
     use super::*;
 
     fn header() -> Header {
-        Header { cols: 3, rows: 2, cell: (3, 4), fps_milli: 25_000, frames: 0, background: [1, 2, 3], tint: 77, glyphs: " .é█".chars().collect() }
+        Header {
+            cols: 3,
+            rows: 2,
+            cell: (3, 4),
+            fps_milli: 25_000,
+            frames: 0,
+            background: [1, 2, 3],
+            tint: 77,
+            glyphs: " .é█".chars().collect(),
+        }
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
@@ -289,7 +326,14 @@ mod tests {
     fn writes_reads_and_loops() {
         let path = temp("loop");
         let frames: Vec<Vec<Cell>> = (0..3u16)
-            .map(|f| (0..6u16).map(|i| Cell { glyph: (f + i) % 4, color: f * 1000 + i }).collect())
+            .map(|f| {
+                (0..6u16)
+                    .map(|i| Cell {
+                        glyph: (f + i) % 4,
+                        color: f * 1000 + i,
+                    })
+                    .collect()
+            })
             .collect();
         let mut w = Writer::create(&path, header()).unwrap();
         for f in &frames {
@@ -360,7 +404,10 @@ mod tests {
             Header { frames: 1, ..header() }.write(&mut file).unwrap();
             let body = [list.to_le_bytes(), count.to_le_bytes()].concat();
             file.write_all(&zstd::encode_all(&body[..], 1).unwrap()).unwrap();
-            assert!(Reader::open(&path).unwrap().next_frame(&mut [Cell::default(); 6]).is_err(), "{list} {count}");
+            assert!(
+                Reader::open(&path).unwrap().next_frame(&mut [Cell::default(); 6]).is_err(),
+                "{list} {count}"
+            );
         }
         std::fs::remove_file(path).unwrap();
     }

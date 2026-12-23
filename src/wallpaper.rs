@@ -111,7 +111,12 @@ fn connect(wanted: Vec<String>, player: Option<Player>) -> Result<(Connection, w
     let conn = Connection::connect_to_env().context("connecting to Wayland")?;
     let mut queue = conn.new_event_queue();
     conn.display().get_registry(&queue.handle(), ());
-    let mut st = State { globals: Globals::default(), player, wanted, screens: vec![] };
+    let mut st = State {
+        globals: Globals::default(),
+        player,
+        wanted,
+        screens: vec![],
+    };
     queue.roundtrip(&mut st)?;
     if st.globals.compositor.is_none() || st.globals.shm.is_none() || st.globals.shell.is_none() {
         bail!("the compositor does not support wlr-layer-shell (GNOME, for example, does not)");
@@ -122,7 +127,16 @@ fn connect(wanted: Vec<String>, player: Option<Player>) -> Result<(Connection, w
 
 pub fn monitors() -> Result<Vec<Monitor>> {
     let (_, _, st) = connect(vec![], None)?;
-    Ok(st.screens.into_iter().map(|s| Monitor { name: s.name, width: s.mode.0, height: s.mode.1, scale: s.scale }).collect())
+    Ok(st
+        .screens
+        .into_iter()
+        .map(|s| Monitor {
+            name: s.name,
+            width: s.mode.0,
+            height: s.mode.1,
+            scale: s.scale,
+        })
+        .collect())
 }
 
 pub fn run(file: &Path, outputs: Vec<String>) -> Result<()> {
@@ -138,7 +152,11 @@ pub fn run(file: &Path, outputs: Vec<String>) -> Result<()> {
     st.open_surfaces(&qh);
     if !st.wanted.is_empty() && !st.screens.iter().any(|s| s.surface.is_some()) {
         let names: Vec<_> = st.screens.iter().map(|s| s.name.as_str()).collect();
-        eprintln!("warning: monitor {} not found (available: {}); waiting for it to appear", st.wanted.join(", "), names.join(", "));
+        eprintln!(
+            "warning: monitor {} not found (available: {}); waiting for it to appear",
+            st.wanted.join(", "),
+            names.join(", ")
+        );
     }
 
     let mut due = Instant::now() + period;
@@ -174,7 +192,10 @@ fn wait(conn: &Connection, queue: &mut wayland_client::EventQueue<State>, st: &m
         Err(e) => return Err(e.into()),
     }
     let Some(guard) = queue.prepare_read() else { return Ok(()) };
-    let timeout = timeout.map(|t| Timespec { tv_sec: t.as_secs() as _, tv_nsec: t.subsec_nanos() as _ });
+    let timeout = timeout.map(|t| Timespec {
+        tv_sec: t.as_secs() as _,
+        tv_nsec: t.subsec_nanos() as _,
+    });
     let readable = {
         let fd = guard.connection_fd();
         let mut fds = [PollFd::new(&fd, events)];
@@ -200,7 +221,9 @@ impl State {
         if self.player.is_none() {
             return;
         }
-        let (Some(compositor), Some(shell)) = (&self.globals.compositor, &self.globals.shell) else { return };
+        let (Some(compositor), Some(shell)) = (&self.globals.compositor, &self.globals.shell) else {
+            return;
+        };
         for s in &mut self.screens {
             if s.surface.is_some() || s.name.is_empty() || !(self.wanted.is_empty() || self.wanted.contains(&s.name)) {
                 continue;
@@ -220,7 +243,9 @@ impl State {
     }
 
     fn draw(&mut self, i: usize, qh: &QueueHandle<Self>) -> Result<()> {
-        let Some(Player { reader, cells }) = &self.player else { return Ok(()) };
+        let Some(Player { reader, cells }) = &self.player else {
+            return Ok(());
+        };
         let s = &mut self.screens[i];
         if !s.ready() || s.shown == *cells {
             return Ok(());
@@ -233,7 +258,9 @@ impl State {
             s.shown.clear();
         }
         let Some(canvas) = &mut s.canvas else { return Ok(()) };
-        let Some(buffer) = canvas.buffers.iter_mut().find(|b| !b.busy) else { return Ok(()) };
+        let Some(buffer) = canvas.buffers.iter_mut().find(|b| !b.busy) else {
+            return Ok(());
+        };
 
         let mut drawn = std::mem::take(&mut buffer.drawn);
         canvas.renderer.update(buffer.pixels(), &mut drawn, cells);
@@ -245,7 +272,9 @@ impl State {
             surface.damage_buffer(0, 0, size.0, size.1);
             s.shown = cells.clone();
         } else {
-            canvas.renderer.damage(&s.shown, cells, |r| surface.damage_buffer(r.x, r.y, r.w, r.h));
+            canvas
+                .renderer
+                .damage(&s.shown, cells, |r| surface.damage_buffer(r.x, r.y, r.w, r.h));
             s.shown.copy_from_slice(cells);
         }
         surface.frame(qh, surface.id().protocol_id());
@@ -270,7 +299,12 @@ fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), qh: &QueueHand
         let pool = shm.create_pool(file.as_fd(), bytes as i32, qh, ());
         let wl = pool.create_buffer(0, size.0, size.1, size.0 * 4, wl_shm::Format::Xrgb8888, qh, ());
         pool.destroy();
-        let mut b = Buffer { wl, map, drawn: vec![Cell::UNDRAWN; reader.header.cells()], busy: false };
+        let mut b = Buffer {
+            wl,
+            map,
+            drawn: vec![Cell::UNDRAWN; reader.header.cells()],
+            busy: false,
+        };
         renderer.clear(b.pixels());
         buffers.push(b);
     }
@@ -312,10 +346,17 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
 
 impl Dispatch<wl_output::WlOutput, ()> for State {
     fn event(st: &mut Self, out: &wl_output::WlOutput, ev: wl_output::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
-        let Some(s) = st.screens.iter_mut().find(|s| s.output == *out) else { return };
+        let Some(s) = st.screens.iter_mut().find(|s| s.output == *out) else {
+            return;
+        };
         match ev {
             wl_output::Event::Name { name } => s.name = name,
-            wl_output::Event::Mode { flags: WEnum::Value(f), width, height, .. } if f.contains(wl_output::Mode::Current) => s.mode = (width, height),
+            wl_output::Event::Mode {
+                flags: WEnum::Value(f),
+                width,
+                height,
+                ..
+            } if f.contains(wl_output::Mode::Current) => s.mode = (width, height),
             wl_output::Event::Scale { factor } => s.scale = factor.max(1),
             wl_output::Event::Done => st.open_surfaces(qh),
             _ => {}
@@ -325,7 +366,9 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
 
 impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
     fn event(st: &mut Self, layer: &ZwlrLayerSurfaceV1, ev: zwlr_layer_surface_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        let Some(s) = st.screens.iter_mut().find(|s| s.surface.as_ref().is_some_and(|(_, l)| l == layer)) else { return };
+        let Some(s) = st.screens.iter_mut().find(|s| s.surface.as_ref().is_some_and(|(_, l)| l == layer)) else {
+            return;
+        };
         match ev {
             zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
                 layer.ack_configure(serial);
@@ -357,7 +400,10 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for State {
 impl Dispatch<wl_callback::WlCallback, u32> for State {
     fn event(st: &mut Self, _: &wl_callback::WlCallback, ev: wl_callback::Event, id: &u32, _: &Connection, _: &QueueHandle<Self>) {
         if let wl_callback::Event::Done { .. } = ev
-            && let Some(s) = st.screens.iter_mut().find(|s| s.surface.as_ref().is_some_and(|(w, _)| w.id().protocol_id() == *id))
+            && let Some(s) = st
+                .screens
+                .iter_mut()
+                .find(|s| s.surface.as_ref().is_some_and(|(w, _)| w.id().protocol_id() == *id))
         {
             s.waiting = false;
         }

@@ -44,8 +44,15 @@ pub fn to_json(entries: &[Entry]) -> Value {
 
 fn parse(text: &str) -> Option<Vec<Entry>> {
     let entry = |v: &Value| {
-        let outputs = v["outputs"].as_array()?.iter().map(|o| Some(o.as_str()?.to_string())).collect::<Option<Vec<_>>>()?;
-        Some(Entry { wallpaper: v["path"].as_str()?.into(), outputs })
+        let outputs = v["outputs"]
+            .as_array()?
+            .iter()
+            .map(|o| Some(o.as_str()?.to_string()))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Entry {
+            wallpaper: v["path"].as_str()?.into(),
+            outputs,
+        })
     };
     serde_json::from_str::<Value>(text).ok()?.as_array()?.iter().map(entry).collect()
 }
@@ -58,8 +65,15 @@ fn remove(entries: &mut Vec<Entry>, which: impl Fn(&str) -> bool) {
 pub fn started(wallpaper: &Path, outputs: &[String]) -> Result<()> {
     let mut entries = load()?;
     remove(&mut entries, |o| crate::control::replaces(outputs, o));
-    let outputs = if outputs.is_empty() { vec![crate::control::ALL.into()] } else { outputs.to_vec() };
-    entries.push(Entry { wallpaper: wallpaper.canonicalize()?, outputs });
+    let outputs = if outputs.is_empty() {
+        vec![crate::control::ALL.into()]
+    } else {
+        outputs.to_vec()
+    };
+    entries.push(Entry {
+        wallpaper: wallpaper.canonicalize()?,
+        outputs,
+    });
     save(&entries)
 }
 
@@ -75,7 +89,10 @@ mod tests {
     use crate::control::{ALL, replaces};
 
     fn entry(wallpaper: &str, outputs: &[&str]) -> Entry {
-        Entry { wallpaper: wallpaper.into(), outputs: outputs.iter().map(|o| o.to_string()).collect() }
+        Entry {
+            wallpaper: wallpaper.into(),
+            outputs: outputs.iter().map(|o| o.to_string()).collect(),
+        }
     }
 
     #[test]
