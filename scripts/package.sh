@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Monta dist/NOME.tar.gz e o .sha256, no formato que o install.sh e o AUR esperam.
-# Uso: scripts/package.sh BINÁRIO NOME
+# Builds dist/NAME.tar.gz and its .sha256, in the format install.sh and the AUR expect.
+# Usage: scripts/package.sh BINARY NAME
 set -euo pipefail
 
 bin=$1 name=$2
 headers=$(readelf -lW "$bin")
 if [[ $headers == *INTERP* ]]; then
-	echo "erro: $bin não é estático" >&2
+	echo "error: $bin is not static" >&2
 	exit 1
 fi
 

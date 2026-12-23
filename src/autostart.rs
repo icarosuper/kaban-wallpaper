@@ -1,4 +1,4 @@
-//! Início com a sessão: instala algo que roda `kaban restore` depois que o Wayland abre.
+//! Starting with the session: installs something that runs `kaban restore` once Wayland is up.
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -9,9 +9,9 @@ const UNIT: &str = "kaban.service";
 
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 pub enum Provider {
-    /// Serviço de usuário, ligado ao graphical-session.target
+    /// User service, tied to graphical-session.target
     Systemd,
-    /// Arquivo em ~/.config/autostart, para ambientes como o KDE
+    /// File in ~/.config/autostart, for environments such as KDE
     Xdg,
 }
 
@@ -34,18 +34,18 @@ fn systemctl_ok(args: &[&str]) -> bool {
 }
 
 fn systemctl(args: &[&str]) -> Result<()> {
-    let out = Command::new("systemctl").arg("--user").args(args).output().context("executando systemctl; sem systemd, use --provider xdg")?;
+    let out = Command::new("systemctl").arg("--user").args(args).output().context("running systemctl; without systemd, use --provider xdg")?;
     ensure!(out.status.success(), "systemctl --user {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     Ok(())
 }
 
-/// `RemainAfterExit` mantém vivos os `play` que o `restore` deixa em segundo plano.
+/// `RemainAfterExit` keeps alive the `play` processes that `restore` leaves in the background.
 fn contents(provider: Provider, exe: &str) -> String {
     match provider {
         Provider::Systemd => format!(
             "\
 [Unit]
-Description=Kaban: wallpapers animados em ASCII
+Description=Kaban: animated ASCII wallpapers
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target
@@ -64,7 +64,7 @@ WantedBy=graphical-session.target
 [Desktop Entry]
 Type=Application
 Name=Kaban
-Comment=Wallpapers animados em ASCII
+Comment=Animated ASCII wallpapers
 Exec=\"{exe}\" restore
 NoDisplay=true
 "
@@ -72,10 +72,10 @@ NoDisplay=true
     }
 }
 
-/// Recusa os caracteres que teriam significado especial nos arquivos gerados.
+/// Rejects characters that would have a special meaning in the generated files.
 fn checked(exe: &Path) -> Result<&str> {
     let ok = |s: &&str| !s.contains(['"', '\\', '%', '$', '`', '\n']);
-    exe.to_str().filter(ok).with_context(|| format!("caminho do programa não aceito no autostart: {exe:?}; instale em outra pasta"))
+    exe.to_str().filter(ok).with_context(|| format!("program path not accepted for autostart: {exe:?}; install it in another folder"))
 }
 
 pub fn enable(provider: Option<Provider>) -> Result<Value> {
@@ -85,11 +85,11 @@ pub fn enable(provider: Option<Provider>) -> Result<Value> {
     });
     let exe = std::env::current_exe()?;
     let text = contents(provider, checked(&exe)?);
-    // Só um por vez, para o `restore` não rodar em dobro.
+    // Only one at a time, so `restore` does not run twice.
     disable()?;
     let file = provider.file()?;
-    std::fs::create_dir_all(file.parent().context("caminho sem pasta")?)?;
-    std::fs::write(&file, text).with_context(|| format!("salvando {}", file.display()))?;
+    std::fs::create_dir_all(file.parent().context("path has no parent folder")?)?;
+    std::fs::write(&file, text).with_context(|| format!("saving {}", file.display()))?;
     if provider == Provider::Systemd
         && let Err(e) = systemctl(&["daemon-reload"]).and_then(|()| systemctl(&["enable", UNIT]))
     {
@@ -99,7 +99,7 @@ pub fn enable(provider: Option<Provider>) -> Result<Value> {
     status()
 }
 
-/// Não mexe no que está na tela.
+/// Does not touch what is on screen.
 pub fn disable() -> Result<()> {
     let unit = Provider::Systemd.file()?;
     if unit.is_file() {
@@ -129,7 +129,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn caminho_do_programa() {
+    fn program_path() {
         let exe = checked(Path::new("/home/a b/kaban")).unwrap();
         assert!(contents(Provider::Systemd, exe).contains("ExecStart=\"/home/a b/kaban\" restore\n"));
         assert!(contents(Provider::Xdg, exe).contains("Exec=\"/home/a b/kaban\" restore\n"));

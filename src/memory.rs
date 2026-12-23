@@ -1,11 +1,11 @@
-//! O que deve estar em cada monitor, para o `restore` reabrir depois de reiniciar.
-//! Só `start` e `stop` mudam esta lista; um processo que caiu continua nela.
+//! What should be on each monitor, so `restore` can reopen it after a reboot.
+//! Only `start` and `stop` change this list; a process that crashed stays in it.
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// Um processo `play`: um wallpaper e os monitores dele (`control::ALL` = todos).
+/// A `play` process: one wallpaper and its monitors (`control::ALL` = all of them).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub wallpaper: PathBuf,
@@ -21,21 +21,21 @@ pub fn load() -> Result<Vec<Entry>> {
     let text = match std::fs::read_to_string(&file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(e).with_context(|| format!("lendo {}", file.display())),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
     };
     Ok(parse(&text).unwrap_or_else(|| {
-        eprintln!("aviso: {} está corrompido e foi ignorado; use `start` para refazê-lo", file.display());
+        eprintln!("warning: {} is corrupt and was ignored; use `start` to recreate it", file.display());
         vec![]
     }))
 }
 
 fn save(entries: &[Entry]) -> Result<()> {
     let file = file()?;
-    std::fs::create_dir_all(file.parent().context("caminho sem pasta")?)?;
-    // Troca atômica: uma queda no meio não deixa o arquivo pela metade.
+    std::fs::create_dir_all(file.parent().context("path has no parent folder")?)?;
+    // Atomic swap: a crash midway does not leave a half-written file.
     let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&tmp, format!("{:#}\n", to_json(entries)))?;
-    std::fs::rename(&tmp, &file).with_context(|| format!("salvando {}", file.display()))
+    std::fs::rename(&tmp, &file).with_context(|| format!("saving {}", file.display()))
 }
 
 pub fn to_json(entries: &[Entry]) -> Value {
@@ -50,7 +50,7 @@ fn parse(text: &str) -> Option<Vec<Entry>> {
     serde_json::from_str::<Value>(text).ok()?.as_array()?.iter().map(entry).collect()
 }
 
-/// Esquece os processos que ocupam algum monitor escolhido por `which`, como faz `control::stop`.
+/// Forgets the processes holding any monitor picked by `which`, as `control::stop` does.
 fn remove(entries: &mut Vec<Entry>, which: impl Fn(&str) -> bool) {
     entries.retain(|e| !e.outputs.iter().any(|o| which(o)));
 }
@@ -79,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn json_ida_e_volta() {
+    fn json_round_trip() {
         let entries = vec![entry("/a b.asciiw", &["DP-2", "DP-3"]), entry("/c.asciiw", &[ALL])];
         assert_eq!(parse(&to_json(&entries).to_string()), Some(entries));
         assert_eq!(parse("[{\"path\": 1}]"), None);
@@ -87,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn start_esquece_so_o_que_substitui() {
+    fn start_forgets_only_what_it_replaces() {
         let all = vec![entry("/a", &["DP-2", "DP-3"]), entry("/b", &["DP-4"])];
         let after = |outputs: &[&str]| {
             let outputs: Vec<String> = outputs.iter().map(|o| o.to_string()).collect();
@@ -95,7 +95,7 @@ mod tests {
             remove(&mut e, |o| replaces(&outputs, o));
             e
         };
-        // O processo de /a sai inteiro, mesmo que só um monitor dele seja trocado.
+        // The /a process goes away entirely, even if only one of its monitors is replaced.
         assert_eq!(after(&["DP-3"]), all[1..]);
         assert_eq!(after(&["DP-9"]), all);
         assert_eq!(after(&[]), []);

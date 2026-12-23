@@ -1,4 +1,4 @@
-# A cada tag vX.Y.Z: testa, compila o binário estático e publica a release.
+# On every vX.Y.Z tag: tests, builds the static binary and publishes the release.
 name: Release
 
 on:
@@ -22,12 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Conferir se a tag é a versão do Cargo.toml
+      - name: Check that the tag matches the Cargo.toml version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, mas Cargo.toml diz $version"; exit 1; }
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
 
-      - name: Instalar o musl
+      - name: Install musl
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
@@ -39,8 +39,8 @@ jobs:
 
       - run: cargo build --locked --release --target "$TARGET"
 
-      # O nome não leva a versão: assim releases/latest/download/NOME sempre funciona.
-      - name: Empacotar
+      # The name leaves out the version: that way releases/latest/download/NAME always works.
+      - name: Package
         run: ./scripts/package.sh "target/$TARGET/release/kaban" "$NAME"
 
       - uses: actions/upload-artifact@v4

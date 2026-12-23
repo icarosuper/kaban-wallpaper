@@ -1,4 +1,4 @@
-//! Desenha a grade de caracteres em um buffer XRGB8888, só com CPU.
+//! Draws the character grid into an XRGB8888 buffer, using only the CPU.
 
 use crate::format::{Cell, Header};
 use crate::style::BRAILLE_BITS;
@@ -22,26 +22,26 @@ pub struct Renderer {
     x0: usize,
     y0: usize,
     background: u32,
-    /// Quanto da cor da letra vai para o fundo da célula (0 a 256).
+    /// How much of the character's color goes into the cell background (0 to 256).
     tint: u32,
-    /// Opacidade (0 a 256) de cada pixel, um caractere após o outro.
+    /// Opacity (0 to 256) of each pixel, one character after another.
     atlas: Vec<u16>,
     blank: Vec<bool>,
 }
 
 impl Renderer {
-    /// Ajusta a grade à tela com células de tamanho inteiro e a centraliza.
+    /// Fits the grid to the screen with whole-pixel cells and centers it.
     pub fn new(h: &Header, width: usize, height: usize) -> Result<Self> {
         let (cols, rows) = (h.cols as usize, h.rows as usize);
         let (aw, ah) = (h.cell.0 as f32, h.cell.1 as f32);
         let scale = (width as f32 / (cols as f32 * aw)).min(height as f32 / (rows as f32 * ah));
-        // Arredonda para o pixel mais próximo. Pode passar da tela em menos de uma célula, que é cortada.
+        // Round to the nearest pixel. It may overflow the screen by less than one cell, which is clipped.
         let fit = |size: f32, n: usize, total: usize| {
             let size = size.round() as usize;
             if size * (n - 1) >= total { total / n } else { size }
         };
         let (cw, ch) = (fit(aw * scale, cols, width), fit(ah * scale, rows, height));
-        ensure!(cw > 0 && ch > 0, "grade {cols}x{rows} grande demais para {width}x{height}");
+        ensure!(cw > 0 && ch > 0, "grid {cols}x{rows} is too large for {width}x{height}");
         let atlas = atlas(&h.glyphs, cw, ch)?;
         let blank = atlas.chunks(cw * ch).map(|g| g.iter().all(|&a| a == 0)).collect();
         let [r, g, b] = h.background;
@@ -63,13 +63,13 @@ impl Renderer {
         px.fill(self.background);
     }
 
-    /// Desenha um quadro completo, do zero.
+    /// Draws a complete frame, from scratch.
     pub fn draw(&self, px: &mut [u32], cells: &[Cell]) {
         self.clear(px);
         self.update(px, &mut vec![Cell::UNDRAWN; cells.len()], cells);
     }
 
-    /// Redesenha só as células de `cells` diferentes de `drawn` (o que já está em `px`).
+    /// Redraws only the cells in `cells` that differ from `drawn` (what is already in `px`).
     pub fn update(&self, px: &mut [u32], drawn: &mut [Cell], cells: &[Cell]) {
         for (i, (old, &new)) in drawn.iter_mut().zip(cells).enumerate() {
             if *old != new {
@@ -79,7 +79,7 @@ impl Renderer {
         }
     }
 
-    /// Retângulos que mudaram entre dois quadros, no máximo um por linha.
+    /// Rectangles that changed between two frames, at most one per row.
     pub fn damage(&self, a: &[Cell], b: &[Cell], mut add: impl FnMut(Rect)) {
         for (row, (a, b)) in a.chunks(self.cols).zip(b.chunks(self.cols)).enumerate() {
             let Some(first) = a.iter().zip(b).position(|(a, b)| a != b) else { continue };
@@ -114,8 +114,8 @@ impl Renderer {
     }
 }
 
-/// Mistura duas cores: `a` partes de `over` e 256 - `a` de `under`, em cada canal.
-/// Tudo que não depende de `a` é calculado uma vez por célula: este é o laço mais quente do programa.
+/// Mixes two colors: `a` parts of `over` and 256 - `a` of `under`, in each channel.
+/// Everything that does not depend on `a` is computed once per cell: this is the program's hottest loop.
 #[inline]
 fn mixer(over: u32, under: u32) -> impl Fn(u32) -> u32 {
     const RB: u32 = 0xff00ff;
@@ -125,10 +125,10 @@ fn mixer(over: u32, under: u32) -> impl Fn(u32) -> u32 {
     move |a| ((rb.wrapping_add(drb.wrapping_mul(a)) >> 8) & RB) | ((g.wrapping_add(dg.wrapping_mul(a)) >> 8) & G)
 }
 
-/// Opacidade do pixel (x, y, largura, altura), tudo em fração da célula.
+/// Opacity of the pixel (x, y, width, height), all as fractions of the cell.
 type Coverage = Box<dyn Fn(f32, f32, f32, f32) -> f32>;
 
-/// Espaço, blocos e braille são desenhados aqui: preenchem a célula toda e não dependem da fonte.
+/// Space, blocks and braille are drawn here: they fill the whole cell and do not depend on the font.
 fn drawn(c: char) -> Option<Coverage> {
     match c {
         ' ' => Some(Box::new(|_, _, _, _| 0.0)),
@@ -139,7 +139,7 @@ fn drawn(c: char) -> Option<Coverage> {
         '\u{2800}'..='\u{28ff}' => {
             let dots = (c as u32 - 0x2800) as u8;
             Some(Box::new(move |x, y, w, h| {
-                // Cada ponto ocupa 1/2 × 1/4 da célula, com uma folga em volta.
+                // Each dot takes 1/2 × 1/4 of the cell, with a gap around it.
                 let overlap = |p: f32, size: f32, n: f32, gap: f32| {
                     let i = ((p + size / 2.0) * n).floor();
                     let (a, b) = ((i + gap) / n, (i + 1.0 - gap) / n);
@@ -166,7 +166,7 @@ fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
             *a = (alpha((i % cw) as f32 / cw as f32, (i / cw) as f32 / ch as f32, 1.0 / cw as f32, 1.0 / ch as f32) * 256.0) as u16;
         }
     }
-    // Abrir a fonte custa uns 6 MB: só quando algum caractere precisa dela.
+    // Opening the font costs about 6 MB: only do it when some character needs it.
     if !from_font.is_empty() {
         rasterize(from_font, cw, ch)?;
         release_free_memory();
@@ -174,7 +174,7 @@ fn atlas(glyphs: &[char], cw: usize, ch: usize) -> Result<Vec<u16>> {
     Ok(out)
 }
 
-/// Quanto cada caractere preenche a célula, de 0 (o mais vazio da lista) a 1 (o mais cheio).
+/// How much each character fills the cell, from 0 (the emptiest in the list) to 1 (the fullest).
 pub fn ink(glyphs: &[char], (cw, ch): (u8, u8)) -> Result<Vec<f32>> {
     let (cw, ch) = (cw as usize, ch as usize);
     let sums: Vec<f32> = atlas(glyphs, cw, ch)?.chunks(cw * ch).map(|g| g.iter().map(|&a| a as f32).sum()).collect();
@@ -182,17 +182,17 @@ pub fn ink(glyphs: &[char], (cw, ch): (u8, u8)) -> Result<Vec<f32>> {
     Ok(sums.iter().map(|s| (s - min) / (max - min).max(1.0)).collect())
 }
 
-/// Desenha com a fonte os caracteres dados, cada um na sua célula.
+/// Draws the given characters with the font, each in its own cell.
 fn rasterize(glyphs: Vec<(&mut [u16], char)>, cw: usize, ch: usize) -> Result<()> {
-    let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("fonte: {e}"))?;
-    // O maior tamanho cuja largura cabe na célula; na vertical, centraliza pelo "#".
+    let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("font: {e}"))?;
+    // The largest size whose width fits the cell; vertically, center by the "#".
     let size = cw as f32 / font.metrics('#', 100.0).advance_width * 100.0;
     let reference = font.metrics('#', size);
     let baseline = (ch as i32 + reference.height as i32) / 2 + reference.ymin;
     for (cell, c) in glyphs {
-        ensure!(font.lookup_glyph_index(c) != 0, "a fonte não tem o caractere {c:?}");
+        ensure!(font.lookup_glyph_index(c) != 0, "the font lacks the character {c:?}");
         let (m, bitmap) = font.rasterize(c, size);
-        // Sobe o que passaria da borda de baixo, como o "_".
+        // Move up whatever would cross the bottom edge, such as "_".
         let top = (baseline - m.ymin - m.height as i32).min(ch as i32 - m.height as i32).max(0);
         for (i, &a) in bitmap.iter().enumerate() {
             let x = m.xmin + (i % m.width) as i32;
@@ -205,14 +205,14 @@ fn rasterize(glyphs: Vec<(&mut [u16], char)>, cw: usize, ch: usize) -> Result<()
     Ok(())
 }
 
-/// Devolve ao sistema a memória já liberada: a glibc guardaria a da fonte enquanto o wallpaper rodasse.
+/// Returns already freed memory to the system: glibc would hold on to the font's while the wallpaper runs.
 fn release_free_memory() {
     #[cfg(target_env = "gnu")]
     {
         unsafe extern "C" {
             fn malloc_trim(pad: usize) -> i32;
         }
-        // SAFETY: a função pode ser chamada a qualquer momento e só mexe em memória livre.
+        // SAFETY: the function can be called at any time and only touches free memory.
         unsafe { malloc_trim(0) };
     }
 }
@@ -235,15 +235,15 @@ mod tests {
     }
 
     #[test]
-    fn preenche_a_tela_e_centraliza_o_resto() {
+    fn fills_the_screen_and_centers_the_rest() {
         let r = Renderer::new(&header(320, 135), 1920, 1080).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (6, 8, 0, 0));
         let r = Renderer::new(&header(320, 135), 2560, 1440).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (8, 10, 0, 45));
-        // 1080 / 203 linhas dá 3,99 de largura: não pode virar 3.
+        // 1080 / 203 rows gives a width of 3.99: it must not become 3.
         let r = Renderer::new(&header(480, 203), 1920, 1080).unwrap();
         assert_eq!((r.cw, r.ch), (4, 5));
-        // A última linha passa 5 pixels da tela: é cortada, sem encolher as letras nem estourar.
+        // The last row overflows the screen by 5 pixels: it is clipped, without shrinking the characters or panicking.
         let h = Header { cell: (5, 7), ..header(384, 155) };
         let r = Renderer::new(&h, 1920, 1080).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (5, 7, 0, 0));
@@ -256,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn fundo_recebe_parte_da_cor_da_letra() {
+    fn background_gets_part_of_the_character_color() {
         let pixel = |tint, glyph| {
             let h = Header { background: [0, 0, 100], tint, ..header(1, 1) };
             let mut px = vec![0; 30 * 40];
@@ -266,20 +266,20 @@ mod tests {
         assert_eq!(pixel(0, 0), 0x000064);
         assert_eq!(pixel(255, 0), 0xff0000);
         assert_eq!(pixel(128, 0), 0x800031);
-        assert_eq!(pixel(128, 1), 0x800031, "o canto do # não tem tinta");
+        assert_eq!(pixel(128, 1), 0x800031, "the corner of # has no ink");
     }
 
     #[test]
-    fn tinta_vai_do_mais_vazio_ao_mais_cheio() {
+    fn ink_goes_from_emptiest_to_fullest() {
         let v = ink(&['@', ' ', '.', '#'], (12, 16)).unwrap();
         assert_eq!(v[1], 0.0);
         assert!(v[2] < v[3] && v.contains(&1.0), "{v:?}");
         assert_eq!(ink(&['a', 'a'], (6, 8)).unwrap(), [0.0, 0.0]);
-        assert!(ink(&['龍'], (6, 8)).is_err(), "a fonte não tem");
+        assert!(ink(&['龍'], (6, 8)).is_err(), "not in the font");
     }
 
     #[test]
-    fn atualizar_so_o_que_mudou_equivale_a_redesenhar() {
+    fn updating_only_changes_equals_redrawing() {
         let r = Renderer::new(&header(10, 5), 200, 120).unwrap();
         let a = vec![Cell { glyph: 1, color: 0xffff }; 50];
         let mut b = a.clone();
