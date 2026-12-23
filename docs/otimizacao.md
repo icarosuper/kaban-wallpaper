@@ -11,6 +11,7 @@ Medições de 23/12/2026 no niri, em 30 fps, com os vídeos Nozomi e Hikari. Out
 | Guardar só as células que mudaram | Arquivo 25 a 31% menor, ~8% menos CPU do kaban | **Feito** (formato v2) |
 | Juntar linhas vizinhas no dano | Ganho no niri perto do ruído | Não fazer sem medir melhor |
 | Dividir o dano em retângulos menores | O niri gasta mais | Descartado |
+| Compressão mais forte | Só 3 a 8% menor, com custo na exibição ou na conversão | Descartado |
 | Um buffer só | A animação para | Descartado |
 | Desenhar na GPU | Traz de volta o gasto de VRAM | Descartado (ver `decisoes.md`) |
 
@@ -59,6 +60,22 @@ inclusive na repetição:
 
 O ganho que importa é o tamanho do arquivo. O programa não lê o v1: a troca veio antes da primeira release, e os
 arquivos que existiam foram regravados, sem perda.
+
+## Descartado: compressão mais forte
+
+O `.asciiw` já é comprimido com zstd nível 15 e janela de 4 MB. Recomprimindo o corpo do formato v2:
+
+| Compressão | nozomi (320) | hikari-braille-480 | Custo |
+|---|---|---|---|
+| Sem compressão | 25,1 MB | 90,8 MB | |
+| **Atual: zstd 15, janela de 4 MB** | **13,8 MB** | **57,1 MB** | |
+| zstd 19, mesma janela | -3% | -3% | conversão mais lenta |
+| zstd 22, mesma janela | -3% | -3% | conversão ainda mais lenta |
+| zstd 22, janela de 128 MB | -4% | -6% | até 128 MB de RAM na exibição |
+| xz 6 | -7% | -8% | ~11 vezes mais CPU para ler |
+
+O que ainda reduz bastante é ter menos dados: menos colunas, menos fps ou `--smooth` maior, todos com perda visual.
+O Hikari ocupa 23 MB com 320 colunas em `brightness` e 57 MB com 480 em `braille`.
 
 ## Descartado: um buffer só
 
