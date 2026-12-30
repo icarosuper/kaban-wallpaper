@@ -1,8 +1,10 @@
 //! Shows an `.asciiw` on the Wayland background layer (wlr-layer-shell), through shared
 //! memory: this process never opens a GPU context.
 
+use crate::bloom::Bloom;
+use crate::effect::Effects;
 use crate::format::{Cell, Reader};
-use crate::render::Renderer;
+use crate::render::{Drawn, Renderer};
 use anyhow::{Context, Result, bail};
 use memmap2::MmapMut;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -20,7 +22,7 @@ use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1};
 struct Buffer {
     wl: wl_buffer::WlBuffer,
     map: MmapMut,
-    drawn: Vec<Cell>,
+    drawn: Drawn,
     busy: bool,
 }
 
@@ -35,6 +37,7 @@ impl Buffer {
 
 struct Canvas {
     renderer: Renderer,
+    bloom: Option<Bloom>,
     buffers: Vec<Buffer>,
     size: (i32, i32),
 }
@@ -57,7 +60,7 @@ struct Screen {
     size: (i32, i32),
     canvas: Option<Canvas>,
     /// What is on screen now; empty = nothing yet.
-    shown: Vec<Cell>,
+    shown: Drawn,
     /// Waiting for the compositor to request the next frame. With no request (hidden screen), everything stops.
     waiting: bool,
 }
@@ -65,7 +68,7 @@ struct Screen {
 impl Screen {
     fn close(&mut self) {
         self.canvas = None;
-        self.shown.clear();
+        self.shown = Drawn::default();
         self.waiting = false;
         self.size = (0, 0);
         if let Some((surface, layer)) = self.surface.take() {
@@ -97,6 +100,7 @@ struct State {
 struct Player {
     reader: Reader,
     cells: Vec<Cell>,
+    effects: Effects,
 }
 
 pub struct Monitor {
@@ -139,13 +143,13 @@ pub fn monitors() -> Result<Vec<Monitor>> {
         .collect())
 }
 
-pub fn run(file: &Path, outputs: Vec<String>) -> Result<()> {
+pub fn run(file: &Path, outputs: Vec<String>, effects: Effects) -> Result<()> {
     let reader = Reader::open(file)?;
     let cells = vec![Cell::default(); reader.header.cells()];
     let period = Duration::from_secs_f64(1000.0 / reader.header.fps_milli as f64);
 
     let animated = reader.header.frames > 1;
-    let mut player = Player { reader, cells };
+    let mut player = Player { reader, cells, effects };
     player.reader.next_frame(&mut player.cells)?;
     let (conn, mut queue, mut st) = connect(outputs, Some(player))?;
     let qh = queue.handle();
@@ -243,19 +247,19 @@ impl State {
     }
 
     fn draw(&mut self, i: usize, qh: &QueueHandle<Self>) -> Result<()> {
-        let Some(Player { reader, cells }) = &self.player else {
+        let Some(Player { reader, cells, effects }) = &self.player else {
             return Ok(());
         };
         let s = &mut self.screens[i];
-        if !s.ready() || s.shown == *cells {
+        if !s.ready() || s.shown.cells == *cells {
             return Ok(());
         }
         let Some((surface, _)) = &s.surface else { return Ok(()) };
         let size = (s.size.0 * s.scale, s.size.1 * s.scale);
         if s.canvas.as_ref().is_none_or(|c| c.size != size) {
             let shm = self.globals.shm.as_ref().context("wl_shm")?;
-            s.canvas = Some(canvas(shm, reader, size, qh)?);
-            s.shown.clear();
+            s.canvas = Some(canvas(shm, reader, size, *effects, qh)?);
+            s.shown = Drawn::default();
         }
         let Some(canvas) = &mut s.canvas else { return Ok(()) };
         let Some(buffer) = canvas.buffers.iter_mut().find(|b| !b.busy) else {
@@ -263,19 +267,27 @@ impl State {
         };
 
         let mut drawn = std::mem::take(&mut buffer.drawn);
-        canvas.renderer.update(buffer.pixels(), &mut drawn, cells);
+        if let Some(bloom) = &mut canvas.bloom {
+            bloom.update(cells);
+        }
+        let glow = canvas.bloom.as_ref().map_or(&[][..], Bloom::glow);
+        canvas.renderer.update(buffer.pixels(), &mut drawn, cells, glow);
         buffer.drawn = drawn;
 
         surface.set_buffer_scale(s.scale);
         surface.attach(Some(&buffer.wl), 0, 0);
-        if s.shown.is_empty() {
+        if s.shown.cells.is_empty() {
             surface.damage_buffer(0, 0, size.0, size.1);
-            s.shown = cells.clone();
+            s.shown = Drawn {
+                cells: cells.clone(),
+                glow: glow.to_vec(),
+            };
         } else {
             canvas
                 .renderer
-                .damage(&s.shown, cells, |r| surface.damage_buffer(r.x, r.y, r.w, r.h));
-            s.shown.copy_from_slice(cells);
+                .damage(&s.shown, cells, glow, |r| surface.damage_buffer(r.x, r.y, r.w, r.h));
+            s.shown.cells.copy_from_slice(cells);
+            s.shown.glow.copy_from_slice(glow);
         }
         surface.frame(qh, surface.id().protocol_id());
         surface.commit();
@@ -286,9 +298,9 @@ impl State {
 }
 
 /// Two buffers: one on screen, the other to draw on.
-fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), qh: &QueueHandle<State>) -> Result<Canvas> {
+fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), effects: Effects, qh: &QueueHandle<State>) -> Result<Canvas> {
     let (w, h) = (size.0 as usize, size.1 as usize);
-    let renderer = Renderer::new(&reader.header, w, h)?;
+    let renderer = Renderer::new(&reader.header, w, h, effects)?;
     let bytes = w * h * 4;
     let mut buffers = Vec::new();
     for _ in 0..2 {
@@ -302,13 +314,18 @@ fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), qh: &QueueHand
         let mut b = Buffer {
             wl,
             map,
-            drawn: vec![Cell::UNDRAWN; reader.header.cells()],
+            drawn: renderer.undrawn(),
             busy: false,
         };
         renderer.clear(b.pixels());
         buffers.push(b);
     }
-    Ok(Canvas { renderer, buffers, size })
+    Ok(Canvas {
+        bloom: renderer.bloom(),
+        renderer,
+        buffers,
+        size,
+    })
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for State {
@@ -327,7 +344,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     surface: None,
                     size: (0, 0),
                     canvas: None,
-                    shown: vec![],
+                    shown: Drawn::default(),
                     waiting: false,
                 }),
                 _ => {}
@@ -375,7 +392,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
                 let size = (width as i32, height as i32);
                 if s.size != size {
                     s.size = size;
-                    s.shown.clear();
+                    s.shown = Drawn::default();
                     s.waiting = false;
                 }
             }

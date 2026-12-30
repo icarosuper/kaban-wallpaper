@@ -47,6 +47,10 @@ Up close, it is all characters (`brightness`):
 | `blocks` | Solid blocks, pixel art look |
 | `braille` | Dots, the most detailed |
 
+Effects go on top of any style, without converting again: `kaban start name --effect crt,curve=40,bloom` looks like an old
+tube monitor, with scanlines, darker edges, curved glass and glowing lights. Each one can be used alone and adjusted from 0
+to 100, and `kaban usage name --effect crt,curve,bloom` estimates how much CPU each adds before you apply them.
+
 ## Why I made this
 
 I made this because Wallpaper Engine was using like 2gb of VRAM, which made Path of Exile 2 crash, lmao. Then a friend dared me to make an ASCII version of wallpaper engine and I did.

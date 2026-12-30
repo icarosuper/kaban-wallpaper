@@ -1,16 +1,20 @@
 mod autostart;
+mod bloom;
 mod completions;
 mod control;
 mod convert;
+mod effect;
 mod format;
 mod image;
 mod memory;
 mod render;
 mod style;
+mod usage;
 mod wallpaper;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
+use effect::{Effects, Part};
 use format::{Cell, Reader};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -51,7 +55,9 @@ enum Cmd {
     )]
     Convert(Box<convert::Options>),
     /// Show a wallpaper in the background, replacing the current one
-    #[command(after_help = "Example:\n  kaban start hikari -o DP-3")]
+    #[command(
+        after_help = "Examples:\n  kaban start hikari -o DP-3\n  kaban start hikari -o DP-3 --effect crt\n  kaban start hikari -o DP-3 --effect scanlines,mask"
+    )]
     Start(Target),
     /// Remove the wallpapers started by this program
     Stop {
@@ -61,6 +67,27 @@ enum Cmd {
     },
     /// Show what is being displayed and where
     Status,
+    /// Measure the CPU and memory in use and what each effect adds, also before applying them
+    ///
+    /// Without a wallpaper, measures the ones on screen. With one, estimates its cost without showing it. CPU is in % of one
+    /// core and does not include the compositor. Each effect is added on top of the ones listed before it.
+    #[command(
+        after_help = "Examples:\n  kaban usage                                       # what is on screen\n  kaban usage hikari --effect crt,curve,bloom       # before applying"
+    )]
+    Usage {
+        /// Name in the library or path to an .asciiw file [default: what is on screen]
+        #[arg(add = completions::wallpapers())]
+        wallpaper: Option<String>,
+        /// Effects to estimate, as in `start` [default: none]
+        #[arg(short, long = "effect", value_name = "EFFECT[=AMOUNT]", value_delimiter = ',', requires = "wallpaper", add = completions::effects())]
+        effects: Vec<Part>,
+        /// Monitor: with a wallpaper, the one whose size to use [default: the largest]; without, the one to measure [default: all]
+        #[arg(short, long, add = completions::monitors())]
+        output: Option<String>,
+        /// How long each measurement takes
+        #[arg(long, default_value_t = 4.0)]
+        seconds: f64,
+    },
     /// Show a wallpaper until interrupted, without going to the background
     Play(Target),
     /// Reopen the wallpapers from the last `start`, as they were before a reboot
@@ -94,6 +121,9 @@ enum Cmd {
         /// Size in pixels
         #[arg(long, default_value = "1920x1080")]
         size: String,
+        /// Screen effects, as in `start` [default: none]
+        #[arg(short, long = "effect", value_name = "EFFECT[=AMOUNT]", value_delimiter = ',', add = completions::effects())]
+        effects: Vec<Part>,
     },
     /// Print the script that turns on Tab completion in a shell
     #[command(
@@ -125,6 +155,12 @@ struct Target {
     /// Monitor, e.g. DP-3 (repeatable; see `monitors`) [default: all]
     #[arg(short, long = "output", add = completions::monitors())]
     outputs: Vec<String>,
+    /// Screen effects, separated by commas: crt, scanlines, mask, vignette, curve, bloom [default: none]
+    ///
+    /// The amount goes from 0 to 100, e.g. crt,curve=40. crt is the same as scanlines,vignette. Effects are applied while
+    /// playing: the file does not change.
+    #[arg(short, long = "effect", value_name = "EFFECT[=AMOUNT]", value_delimiter = ',', add = completions::effects())]
+    effects: Vec<Part>,
 }
 
 /// XDG base directory: the one in the variable or, without it, `default` inside the home.
@@ -188,7 +224,7 @@ fn describe(path: &Path) -> Result<Value> {
     }))
 }
 
-fn snapshot(wallpaper: &Path, output: &Path, frame: u32, size: &str) -> Result<()> {
+fn snapshot(wallpaper: &Path, output: &Path, frame: u32, size: &str, effects: Effects) -> Result<()> {
     let parse = || {
         size.split_once('x')
             .and_then(|(w, h)| Some((w.parse::<u16>().ok()? as usize, h.parse::<u16>().ok()? as usize)))
@@ -201,7 +237,7 @@ fn snapshot(wallpaper: &Path, output: &Path, frame: u32, size: &str) -> Result<(
         reader.next_frame(&mut cells)?;
     }
     let mut img = image::Image::new(w, h);
-    render::Renderer::new(&reader.header, w, h)?.draw(&mut img.px, &cells);
+    render::Renderer::new(&reader.header, w, h, effects)?.draw(&mut img.px, &cells);
     image::save(&img, output)
 }
 
@@ -218,11 +254,53 @@ fn check_outputs(outputs: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Size in pixels of a monitor or, without a name, of the largest one.
+fn monitor_size(output: Option<&str>) -> Result<(usize, usize)> {
+    let monitors = wallpaper::monitors()?;
+    let wanted = monitors.iter().filter(|m| output.is_none_or(|o| o == m.name));
+    let m = wanted
+        .max_by_key(|m| m.width * m.height)
+        .context("no monitor found; see `monitors`")?;
+    Ok((m.width as usize, m.height as usize))
+}
+
+/// Measures what is on screen and, for the breakdown by effect, estimates the same wallpaper.
+fn usage_on_screen(output: Option<&str>, seconds: f64) -> Result<Value> {
+    let mut running = control::running()?;
+    running.retain(|r| output.is_none_or(|o| r.output == o || r.output == control::ALL));
+    ensure!(
+        !running.is_empty(),
+        "no wallpaper on screen; pass one to estimate it, e.g. `kaban usage NAME --effect crt`"
+    );
+    // The estimates come after: they would compete for the processor with what is being measured.
+    let measured = usage::measure(&running, seconds);
+    let mut list = Vec::new();
+    for (r, measured) in running.iter().zip(measured) {
+        let Some((cpu, memory)) = measured else { continue };
+        let monitor = output.or(Some(r.output.as_str())).filter(|o| *o != control::ALL);
+        let mut v = json!({"output": r.output, "name": name(&r.wallpaper), "cpu_percent": cpu, "memory_mb": memory});
+        // A monitor that was turned off has no size: there is still the measurement.
+        if let Ok(size) = monitor_size(monitor) {
+            v["estimate"] = usage::estimate(&r.wallpaper, size, r.effects, seconds)?;
+        } else {
+            v["connected"] = json!(false);
+        }
+        list.push(v);
+    }
+    Ok(list.into())
+}
+
 fn status() -> Result<Value> {
     let list = control::running()?;
     Ok(list
         .iter()
-        .map(|r| json!({"output": r.output, "name": name(&r.wallpaper), "path": r.wallpaper, "pid": r.pid}))
+        .map(|r| {
+            let mut v = json!({"output": r.output, "name": name(&r.wallpaper), "path": r.wallpaper, "pid": r.pid});
+            if let Some(effect) = r.effects.name() {
+                v["effect"] = json!(effect);
+            }
+            v
+        })
         .collect())
 }
 
@@ -236,7 +314,7 @@ fn restore() -> Result<Value> {
         } else {
             &e.outputs[..]
         };
-        let opened = Reader::open(&e.wallpaper).and_then(|_| control::start(&e.wallpaper, outputs));
+        let opened = Reader::open(&e.wallpaper).and_then(|_| control::start(&e.wallpaper, outputs, e.effects));
         if let Err(err) = opened {
             failed.push(format!("{} on {}: {err:#}", e.wallpaper.display(), e.outputs.join(", ")));
         }
@@ -278,8 +356,9 @@ fn run(command: Cmd) -> Result<Value> {
             let path = resolve(&t.wallpaper)?;
             Reader::open(&path)?;
             check_outputs(&t.outputs)?;
-            control::start(&path, &t.outputs)?;
-            memory::started(&path, &t.outputs)?;
+            let effects = Effects::new(&t.effects);
+            control::start(&path, &t.outputs, effects)?;
+            memory::started(&path, &t.outputs, effects)?;
             status()?
         }
         Cmd::Stop { outputs } => {
@@ -291,9 +370,28 @@ fn run(command: Cmd) -> Result<Value> {
         Cmd::Status => status()?,
         Cmd::Play(t) => {
             let path = resolve(&t.wallpaper)?;
-            let _claim = control::claim(&t.outputs, &path)?;
-            wallpaper::run(&path, t.outputs)?;
+            let effects = Effects::new(&t.effects);
+            let _claim = control::claim(&t.outputs, &path, effects)?;
+            wallpaper::run(&path, t.outputs, effects)?;
             Value::Null
+        }
+        Cmd::Usage {
+            wallpaper,
+            effects,
+            output,
+            seconds,
+        } => {
+            usage::check_seconds(seconds)?;
+            if let Some(o) = &output {
+                check_outputs(std::slice::from_ref(o))?;
+            }
+            match wallpaper {
+                None => usage_on_screen(output.as_deref(), seconds)?,
+                Some(w) => {
+                    let (path, size) = (resolve(&w)?, monitor_size(output.as_deref())?);
+                    json!({"name": name(&path), "estimate": usage::estimate(&path, size, Effects::new(&effects), seconds)?})
+                }
+            }
         }
         Cmd::Restore => restore()?,
         Cmd::Autostart { action } => match action {
@@ -318,8 +416,9 @@ fn run(command: Cmd) -> Result<Value> {
             image,
             frame,
             size,
+            effects,
         } => {
-            snapshot(&resolve(&wallpaper)?, &image, frame, &size)?;
+            snapshot(&resolve(&wallpaper)?, &image, frame, &size, Effects::new(&effects))?;
             json!({"image": image})
         }
         Cmd::Completions { shell } => json!(completions::script(shell)),
@@ -353,6 +452,11 @@ fn plain(v: &Value) -> String {
 fn main() -> std::process::ExitCode {
     completions::answer::<Cli>();
     let cli = Cli::parse();
+    let text = if matches!(cli.command, Cmd::Usage { .. }) {
+        usage::text
+    } else {
+        text
+    };
     match run(cli.command) {
         Ok(Value::Null) => {}
         Ok(v) if cli.json => println!("{v}"),

@@ -52,6 +52,16 @@ pub fn wallpapers() -> ArgValueCompleter {
     })
 }
 
+/// Screen effects. The shell completes each item of the list.
+pub fn effects() -> ArgValueCandidates {
+    ArgValueCandidates::new(|| {
+        let values = crate::effect::Effect::value_variants().iter().filter_map(|e| e.to_possible_value());
+        values
+            .map(|v| CompletionCandidate::new(v.get_name()).help(v.get_help().cloned()))
+            .collect()
+    })
+}
+
 /// Connected monitors.
 pub fn monitors() -> ArgValueCandidates {
     ArgValueCandidates::new(|| {

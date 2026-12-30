@@ -49,6 +49,35 @@ Characters cover only part of the cell, and leaving the rest black darkens and d
 of the character's color (`--bg`). It is computed while drawing: the file stores only the proportion, in the header. In `lines` and
 with `--mono` the default is 0, because the empty background is the style of the former and the latter would get a uniform background.
 
+## Effects do not depend on time or on neighboring pixels
+
+`--effect` is applied while drawing, not during conversion: it can be turned on and off without converting, and scanlines
+need real pixels, which the file does not have. Because no pixel depends on its neighbors or on time, a cell that did not
+change is still not redrawn. That rules out flicker and a moving band, which would redraw more
+or all of the screen on every frame.
+
+`curve` fits because the distortion is fixed: each pixel of the screen always shows the same cell. For a cell that changed, the
+program finds the small rectangle where it may appear and draws only the pixels that belong to it. There is no smoothing between
+cells, which would make a pixel depend on its neighbors. The scanlines follow the curve.
+
+`bloom` is the exception, since light does reach the neighbors, but it works on the character grid: the light of the cells is summed
+in blocks, blurred there and spread over the cells as one color each. A block only changes its glow when the difference is visible
+(3 in 255), so small movements do not redraw what is around them.
+
+Amounts go from 0 to 100 in every effect, instead of each having its own unit. `crt` is only a shortcut, so it has none.
+
+In `crt`, each cell has a whole number of scanlines; any other distance would beat against the characters. The brightness
+given back for the scanlines is limited by the strongest channel of each pixel: clipping only the red turned orange skies yellow.
+
+The first version also had the RGB phosphor stripes of a real tube. On a 1080p LCD each stripe takes a whole pixel, and together
+with the scanlines they looked like a grid. They became a separate effect, `mask`, off by default.
+
+## The cost estimate draws at the pace of playback
+
+`kaban usage NAME` draws excerpts of the video in memory, every version (no effects, the first, the first two...) over the same
+frames. It waits between frames as playback does: in a hurry, the processor would run at a higher clock and with a warm cache,
+and the result would be too low.
+
 ## Characters measured by ink
 
 Each tone uses the character whose drawn area, at that cell size, is closest to it. The steps are even and

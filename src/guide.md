@@ -22,6 +22,35 @@ animated wallpaper on Wayland. No command asks questions. Only `play` stays runn
 - blocks      Solid blocks, pixel art look. The brightest and most faithful to the colors.
 - braille     Dots, the style that shows the most detail.
 
+## Screen effects (--effect)
+
+- crt         Old tube monitor: the same as scanlines,vignette. The image gets a bit darker.
+- scanlines   Dark horizontal lines.
+- vignette    Darker edges and corners.
+- mask        Vertical red, green and blue stripes, one pixel wide. With scanlines, it looks like a grid.
+- curve       Curved glass of a tube, with black corners. It cuts nothing off: the image shrinks towards the corners.
+
+- bloom       Bright areas glow over what is around them. Good for skies, lights and night scenes.
+
+Combine them with commas and adjust each with an amount from 0 to 100: `--effect crt,curve=40,bloom=60`.
+Defaults: scanlines=55, mask=20, vignette=35, curve=25, bloom=40. `crt` has no amount; adjust its parts,
+as in `crt,scanlines=30`.
+
+Effects are applied while playing, so there is nothing to convert again:
+
+    kaban snapshot NAME /tmp/frame.png --effect crt    (look at it first, at full size: shrinking it creates false patterns)
+    kaban start NAME -o DP-3 --effect crt
+
+`start` without --effect turns it off. `status` shows the `effect` in use and `restore` brings it back.
+
+## Cost (CPU and memory)
+
+- Before applying:  kaban usage NAME -o DP-3 --effect crt,curve,bloom --json
+- On screen now:    kaban usage --json   (measured, plus an estimate split by effect)
+
+`cpu_percent` is of one core. `adds_cpu_percent` is what each effect adds on top of the ones before it. The compositor's own
+cost is not included. An estimate takes about 4 s (`--seconds`) and may differ from the real cost by about 1/4.
+
 ## If the result looks bad
 
 - Too dark                        --gain 1.5 (applied on top of the automatic tone)

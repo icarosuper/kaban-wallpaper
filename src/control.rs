@@ -1,6 +1,7 @@
 //! Background playback. Each `play` keeps one file per monitor locked in
 //! $XDG_RUNTIME_DIR; the lock goes away with the process, so no false record is ever left behind.
 
+use crate::effect::Effects;
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
 use rustix::process::{Pid, Signal, kill_process};
@@ -18,6 +19,7 @@ pub struct Running {
     pub output: String,
     pub pid: i32,
     pub wallpaper: PathBuf,
+    pub effects: Effects,
 }
 
 fn dir() -> Result<PathBuf> {
@@ -41,7 +43,7 @@ fn open(output: &str) -> Result<File> {
 }
 
 /// Registers this process as the owner of the monitor for as long as the returned file exists.
-pub fn claim(outputs: &[String], wallpaper: &Path) -> Result<Vec<File>> {
+pub fn claim(outputs: &[String], wallpaper: &Path, effects: Effects) -> Result<Vec<File>> {
     let all = [ALL.to_string()];
     let outputs = if outputs.is_empty() { &all[..] } else { outputs };
     let wallpaper = wallpaper.canonicalize()?;
@@ -53,7 +55,9 @@ pub fn claim(outputs: &[String], wallpaper: &Path) -> Result<Vec<File>> {
                 bail!("there is already a wallpaper on {output}; use `start` to replace it or `stop` to remove it");
             }
             f.set_len(0)?;
-            write!(f, "{}\n{}", std::process::id(), wallpaper.display())?;
+            // First line: the process and, if there are any, the effects.
+            let effect = effects.name().map(|e| format!(" {e}")).unwrap_or_default();
+            write!(f, "{}{effect}\n{}", std::process::id(), wallpaper.display())?;
             Ok(f)
         })
         .collect()
@@ -70,13 +74,15 @@ pub fn running() -> Result<Vec<Running>> {
         let mut text = String::new();
         f.rewind()?;
         f.read_to_string(&mut text)?;
-        if let Some((pid, wallpaper)) = text.split_once('\n')
+        if let Some((owner, wallpaper)) = text.split_once('\n')
+            && let (pid, effects) = owner.split_once(' ').unwrap_or((owner, ""))
             && let Ok(pid) = pid.parse()
         {
             list.push(Running {
                 output,
                 pid,
                 wallpaper: wallpaper.into(),
+                effects: Effects::from_name(effects),
             });
         }
     }
@@ -113,7 +119,7 @@ pub fn stop(which: impl Fn(&str) -> bool) -> Result<Vec<Running>> {
 }
 
 /// Starts `play` detached from the terminal, replacing whatever is on these monitors.
-pub fn start(wallpaper: &Path, outputs: &[String]) -> Result<()> {
+pub fn start(wallpaper: &Path, outputs: &[String], effects: Effects) -> Result<()> {
     stop(|o| replaces(outputs, o))?;
     let log = dir()?.with_extension("log");
     let mut cmd = Command::new(std::env::current_exe()?);
@@ -121,6 +127,9 @@ pub fn start(wallpaper: &Path, outputs: &[String]) -> Result<()> {
     outputs.iter().for_each(|o| {
         cmd.args(["-o", o]);
     });
+    if let Some(e) = effects.name() {
+        cmd.args(["--effect", &e]);
+    }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(File::create(&log)?);
     // SAFETY: setsid is safe between fork and exec.
     unsafe {

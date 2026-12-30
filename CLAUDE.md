@@ -33,6 +33,9 @@ builds with musl (static binary) and publishes. `scripts/package.sh` builds the 
 | `src/style.rs` | The styles (`--style`): pick the character and color of each cell |
 | `src/format.rs` | Reading and writing `.asciiw` (format described at the top) |
 | `src/render.rs` | Draws characters into pixels, on the CPU |
+| `src/effect.rs` | Screen effects (`--effect`), applied to the drawn pixels |
+| `src/bloom.rs` | The `bloom` effect, computed on the character grid |
+| `src/usage.rs` | `usage`: measures playback and estimates the cost of each effect |
 | `src/wallpaper.rs` | Wayland: monitors, surfaces, frame pacing |
 | `src/control.rs` | Background: `start`, `stop`, `status` |
 | `src/memory.rs` | What `start` and `stop` left on each monitor, for `restore` |

@@ -110,6 +110,43 @@ Nozomi braille 480, 30 fps, 1280x768, CPU of one core (averages of 2 to 3 measur
 
 In other words, ~0.1 point more, with or without the color. The image is identical in both versions, and the file size is the same.
 
+## Cost of `--effect crt`
+
+2026-12-30, 30 fps, 1280x768, CPU of one core. Two 6 s runs of each, in the order without, with, with, without:
+
+| Wallpaper | Without | With `crt` |
+|---|---|---|
+| Hikari, `braille`, 384 columns | 1.06% and 1.21% | 1.65% and 1.73% |
+| Kei, `blocks`, 480 columns | 1.57% and 1.55% | 2.10% and 1.92% |
+
+About 0.5 point more. Adding `mask` costs another 0.2 (Kei, `crt,mask`: 2.29% and 2.22%). At 1080p, Kei went from 1.97% to 3.19% (a single 8 s run of each). Memory is the same. niri's own CPU was
+not measured; the declared damage does not change.
+
+### `curve`
+
+Kei on the same screen, 6 s runs: `crt` alone used 2.0% to 2.3%.
+
+| Version of `crt,curve` | kaban CPU |
+|---|---|
+| Look for the cell in every pixel of the rectangle that contains it | 6.63% and 7.15% |
+| Current: compute where each line of the cell starts and ends | 4.74% and 4.58% |
+
+What remains is one position computed per pixel. Memory is the same. The damage grows, because a curved row needs a taller rectangle:
+niri used 10.6% and 10.9%, against 8.9% and 9.7% with `crt`, but 11.3% and 12.8% with no effect at all, so this is all noise
+until measured with an idle desktop.
+
+### `bloom`
+
+Kei on the same screen, one 6 s run of each: 1.92% with no effect, 3.69% with `bloom`, 7.39% with `crt,curve,bloom`. Memory goes from
+13.1 to 15.3 MB: the glow of each cell is kept four times (the state, the two buffers and what is on screen). Most of the CPU
+probably goes to redrawing the cells around what moved, not to the blur, which works on some 8 thousand blocks (not measured apart).
+
+`kaban usage` estimated 6.05% for `crt,curve,bloom`, against the 7.39% measured. It goes through the whole video, while the
+measurement covers its first seconds, and it does not include talking to the compositor.
+
+At 1080p, with `crt,curve=40`, Kei used 8.6% on screen (4 s), against 7.6% estimated: 1.7% with no effect, 1.5% more for `crt` and
+4.5% more for `curve`. `bloom` on top of them was estimated at 3.3% more.
+
 ## Compared with decoding the video
 
 CPU time per second of video, on a Ryzen 7 7800X3D, with Nozomi. A percentage of one core only means something on the machine

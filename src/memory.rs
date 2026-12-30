@@ -1,15 +1,17 @@
 //! What should be on each monitor, so `restore` can reopen it after a reboot.
 //! Only `start` and `stop` change this list; a process that crashed stays in it.
 
+use crate::effect::Effects;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// A `play` process: one wallpaper and its monitors (`control::ALL` = all of them).
+/// A `play` process: one wallpaper, its monitors (`control::ALL` = all of them) and its effects.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub wallpaper: PathBuf,
     pub outputs: Vec<String>,
+    pub effects: Effects,
 }
 
 fn file() -> Result<PathBuf> {
@@ -39,7 +41,16 @@ fn save(entries: &[Entry]) -> Result<()> {
 }
 
 pub fn to_json(entries: &[Entry]) -> Value {
-    entries.iter().map(|e| json!({"path": e.wallpaper, "outputs": e.outputs})).collect()
+    entries
+        .iter()
+        .map(|e| {
+            let mut v = json!({"path": e.wallpaper, "outputs": e.outputs});
+            if let Some(effect) = e.effects.name() {
+                v["effect"] = json!(effect);
+            }
+            v
+        })
+        .collect()
 }
 
 fn parse(text: &str) -> Option<Vec<Entry>> {
@@ -52,6 +63,8 @@ fn parse(text: &str) -> Option<Vec<Entry>> {
         Some(Entry {
             wallpaper: v["path"].as_str()?.into(),
             outputs,
+            // An unknown effect, from another version, is no reason to lose the wallpaper.
+            effects: Effects::from_name(v["effect"].as_str().unwrap_or_default()),
         })
     };
     serde_json::from_str::<Value>(text).ok()?.as_array()?.iter().map(entry).collect()
@@ -62,7 +75,7 @@ fn remove(entries: &mut Vec<Entry>, which: impl Fn(&str) -> bool) {
     entries.retain(|e| !e.outputs.iter().any(|o| which(o)));
 }
 
-pub fn started(wallpaper: &Path, outputs: &[String]) -> Result<()> {
+pub fn started(wallpaper: &Path, outputs: &[String], effects: Effects) -> Result<()> {
     let mut entries = load()?;
     remove(&mut entries, |o| crate::control::replaces(outputs, o));
     let outputs = if outputs.is_empty() {
@@ -73,6 +86,7 @@ pub fn started(wallpaper: &Path, outputs: &[String]) -> Result<()> {
     entries.push(Entry {
         wallpaper: wallpaper.canonicalize()?,
         outputs,
+        effects,
     });
     save(&entries)
 }
@@ -92,13 +106,17 @@ mod tests {
         Entry {
             wallpaper: wallpaper.into(),
             outputs: outputs.iter().map(|o| o.to_string()).collect(),
+            effects: Effects::default(),
         }
     }
 
     #[test]
     fn json_round_trip() {
-        let entries = vec![entry("/a b.asciiw", &["DP-2", "DP-3"]), entry("/c.asciiw", &[ALL])];
+        let mut entries = vec![entry("/a b.asciiw", &["DP-2", "DP-3"]), entry("/c.asciiw", &[ALL])];
+        entries[1].effects = Effects::from_name("crt,mask");
         assert_eq!(parse(&to_json(&entries).to_string()), Some(entries));
+        let unknown = r#"[{"path": "/a", "outputs": ["DP-2"], "effect": "future"}]"#;
+        assert_eq!(parse(unknown), Some(vec![entry("/a", &["DP-2"])]));
         assert_eq!(parse("[{\"path\": 1}]"), None);
         assert_eq!(parse("{"), None);
     }

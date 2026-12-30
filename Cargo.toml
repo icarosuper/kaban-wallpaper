@@ -16,7 +16,7 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 fontdue = "0.9"
 memmap2 = "0.9"
-rustix = { version = "1", features = ["event", "fs", "process"] }
+rustix = { version = "1", features = ["event", "fs", "process", "time"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
