@@ -32,7 +32,18 @@ the edge (less than one cell) is clipped. On another screen, the file is fitted 
 ## Outlines by structure tensor
 
 Anime lines are thin and have two edges in opposite directions, which would cancel out in an average of the gradient. The sum of
-the gradient products (tensor) does not cancel out. Then only the strongest cell along the gradient direction becomes an outline.
+the gradient products (tensor) does not cancel out.
+
+The gradient is computed on each color channel, not on the luma: gold over a pale yellow wall has almost the same brightness, and
+its outline used to vanish. The rest follows Canny, on the samples and not on the cells: a small blur joins the two sides of a line,
+only the strongest sample across it remains, and a weak stroke stays only if it continues a strong one. Thinning by cell, as
+before, left gaps in curves and hair. Strokes shorter than about two characters are dropped as noise.
+
+## Light or dark outlines in `contour`
+
+A light line only shows over a darkened fill, which turns bright videos gray. `--outline dark` does the opposite: bright fill and
+dark lines, like the ink of the original drawing. It is not the default because in dark scenes, or without drawn outlines (a sunset),
+the lines vanish or become black blotches.
 
 ## Automatic tone only brightens
 

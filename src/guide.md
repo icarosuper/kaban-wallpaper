@@ -17,7 +17,7 @@ animated wallpaper on Wayland. No command asks questions. Only `play` stays runn
 ## Styles (--style)
 
 - brightness  Classic, fuller characters where the image is brighter. Good for dark backgrounds.
-- contour     Outlines over a darkened fill. Good for anime and cartoons.
+- contour     Outlines over a darkened fill. Good for anime and cartoons. In bright videos, try --outline dark.
 - lines       Outlines only, minimalist. Almost all of the background is empty.
 - blocks      Solid blocks, pixel art look. The brightest and most faithful to the colors.
 - braille     Dots, the style that shows the most detail.
@@ -68,6 +68,7 @@ cost is not included. An estimate takes about 4 s (`--seconds`) and may differ f
 - Little detail, face has no mouth --style braille, or --cols 480 (smaller characters)
 - Characters too small            --cols 200
 - Too few / too many outlines     --edge 0.05 / --edge 0.2
+- `contour` too gray              --outline dark (dark lines over a bright fill, like ink; bad for night scenes)
 - Subject small in the frame      --crop WIDTHxHEIGHT+X+Y (pixels of the original video)
 - Flicker                         --smooth 16
 - Video with another aspect ratio --fit cover (default) crops the excess; --fit contain leaves margins

@@ -18,8 +18,6 @@
   it uses only 1.4 to 2% of one core. It would only pay off for 4K, many monitors at 60 fps or full-screen effects (glow,
   transitions). Costs: VRAM in the process (76 MB in asciimural, with three screens), two renderers that must produce the same
   image, and drivers loaded from the system, which complicates the static binary.
-- [ ] Remove isolated outlines: keep only strokes with at least two aligned neighbors, like glyphcast. It is cheap, but only
-  affects `contour` and `lines`. Do it if noise shows up in those styles.
 - [ ] Playlist with automatic switching. Today a timer calling `kaban start` can do it; only add it to the program if people ask.
 - [ ] Theme colors: map each color to the closest one in the system palette (DMS's, for example). The color is baked in during
   conversion, so changing themes requires converting again.

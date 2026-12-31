@@ -173,6 +173,16 @@ kaban: `schedstat`, three 8 s runs (15.7 to 16.2 ms). Decoding: user + system ti
 at playback speed; two 15 s runs at 1080p (with `-threads 1`) and one 10 s run at 4K. It does not include showing the video. The
 compositor's cost is not in any of the rows.
 
+## Cost of the outline detection by color
+
+Conversion of 3 s of the *Sound! Euphonium* opening at 1080p and 320 columns, one run each, before and after moving from luma by
+cell to color by sample. It only affects `contour` and `lines`; playback code did not change, but more outlines mean more bytes.
+
+| Style | Time | File |
+|---|---|---|
+| `contour` | 2.3 → 3.2 s | 1.51 → 1.61 MB (+6%) |
+| `lines` | 2.2 → 3.1 s | 0.46 → 0.69 MB (+48%) |
+
 ## How to measure
 
 - **Memory:** `Pss` and `Pss_Anon` in `/proc/PID/smaps_rollup`. Compare on the same monitor: the buffers depend on its size.
