@@ -4,8 +4,9 @@
 //! spread back over the cells, as a color to add to each one. A block only changes its glow when the difference is
 //! visible; otherwise every movement would redraw everything around it.
 
+use crate::color::Recolor;
 use crate::format::{Cell, Header};
-use crate::render::rgb565_to_u32;
+use std::rc::Rc;
 
 /// Blocks along the height of the screen: they set the size of the glow.
 const BLOCKS: usize = 68;
@@ -25,6 +26,7 @@ pub struct Bloom {
     amount: i32,
     /// How much of its color a cell with each character shows, from 0 to 256.
     weight: Vec<u32>,
+    recolor: Rc<Recolor>,
     cells: Vec<Cell>,
     sums: Vec<Light>,
     /// What turns the sum of each block into an average, with 16 bits after the point: the last ones may have fewer cells.
@@ -37,7 +39,7 @@ pub struct Bloom {
 
 impl Bloom {
     /// `weight` is how much of its color each character shows and `rows_shown` how many rows fit the screen's height.
-    pub fn new(h: &Header, cell: (usize, usize), height: usize, weight: Vec<u32>, amount: f32) -> Self {
+    pub fn new(h: &Header, cell: (usize, usize), height: usize, weight: Vec<u32>, amount: f32, recolor: Rc<Recolor>) -> Self {
         let (cols, rows) = (h.cols as usize, h.rows as usize);
         let side = height as f32 / BLOCKS as f32;
         let cells_per = |size: usize| ((side / size as f32).round() as usize).max(1);
@@ -55,6 +57,7 @@ impl Bloom {
             block,
             amount: (amount * 256.0) as i32,
             weight,
+            recolor,
             cells: vec![Cell::UNDRAWN; cols * rows],
             sums: vec![[0; 3]; n],
             share: (0..n).map(share).collect(),
@@ -77,7 +80,10 @@ impl Bloom {
             if *held != new {
                 let old = std::mem::replace(held, new);
                 let block = i / self.cols / self.block.1 * self.size.0 + i % self.cols / self.block.0;
-                let (minus, plus) = (light(&self.weight, old), light(&self.weight, new));
+                let (minus, plus) = (
+                    light(&self.weight, &self.recolor, old, i),
+                    light(&self.weight, &self.recolor, new, i),
+                );
                 (0..3).for_each(|c| self.sums[block][c] += plus[c] - minus[c]);
                 moved = true;
             }
@@ -151,9 +157,9 @@ impl Bloom {
 }
 
 /// The light a cell gives off. Squaring the brightness leaves dark and medium areas almost without glow.
-fn light(weight: &[u32], cell: Cell) -> Light {
+fn light(weight: &[u32], recolor: &Recolor, cell: Cell, i: usize) -> Light {
     let weight = weight.get(cell.glyph as usize).copied().unwrap_or(0);
-    let [_, rgb @ ..] = rgb565_to_u32(cell.color).to_be_bytes();
+    let [_, rgb @ ..] = recolor.color(cell.color, i).to_be_bytes();
     let rgb = rgb.map(|c| c as u32 * weight >> 8);
     let brightest = rgb[0].max(rgb[1]).max(rgb[2]);
     rgb.map(|c| (c * brightest * brightest >> 16) as i32)
@@ -177,6 +183,7 @@ fn average(from: &[Light], to: &mut [Light], (n, step): (usize, usize), (lines, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::Filter;
 
     fn bloom() -> Bloom {
         let h = Header {
@@ -190,7 +197,14 @@ mod tests {
             glyphs: vec![' ', '█'],
         };
         // Blocks of 2x2 cells.
-        Bloom::new(&h, (4, 4), 8 * BLOCKS, vec![0, 256], 1.0)
+        Bloom::new(
+            &h,
+            (4, 4),
+            8 * BLOCKS,
+            vec![0, 256],
+            1.0,
+            Rc::new(Recolor::new(&Filter::default(), 160)),
+        )
     }
 
     fn screen(lit: impl Fn(usize, usize) -> bool) -> Vec<Cell> {

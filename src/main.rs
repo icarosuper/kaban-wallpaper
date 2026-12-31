@@ -1,5 +1,6 @@
 mod autostart;
 mod bloom;
+mod color;
 mod completions;
 mod control;
 mod convert;
@@ -155,7 +156,8 @@ struct Target {
     /// Monitor, e.g. DP-3 (repeatable; see `monitors`) [default: all]
     #[arg(short, long = "output", add = completions::monitors())]
     outputs: Vec<String>,
-    /// Screen effects, separated by commas: crt, scanlines, mask, vignette, curve, bloom [default: none]
+    /// Screen effects, separated by commas: crt, scanlines, mask, vignette, curve, bloom, pc98, gameboy, green, amber,
+    /// dim [default: none]
     ///
     /// The amount goes from 0 to 100, e.g. crt,curve=40. crt is the same as scanlines,vignette. Effects are applied while
     /// playing: the file does not change.
@@ -237,7 +239,7 @@ fn snapshot(wallpaper: &Path, output: &Path, frame: u32, size: &str, effects: Ef
         reader.next_frame(&mut cells)?;
     }
     let mut img = image::Image::new(w, h);
-    render::Renderer::new(&reader.header, w, h, effects)?.draw(&mut img.px, &cells);
+    render::Renderer::new(&reader.header, w, h, &color::Filter::new(effects, wallpaper)?)?.draw(&mut img.px, &cells);
     image::save(&img, output)
 }
 
@@ -372,7 +374,7 @@ fn run(command: Cmd) -> Result<Value> {
             let path = resolve(&t.wallpaper)?;
             let effects = Effects::new(&t.effects);
             let _claim = control::claim(&t.outputs, &path, effects)?;
-            wallpaper::run(&path, t.outputs, effects)?;
+            wallpaper::run(&path, t.outputs, color::Filter::new(effects, &path)?)?;
             Value::Null
         }
         Cmd::Usage {

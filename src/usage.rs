@@ -1,5 +1,6 @@
 //! What playback costs: measured in the processes that are running and estimated for any wallpaper and effects.
 
+use crate::color::Filter;
 use crate::control::Running;
 use crate::effect::Effects;
 use crate::format::{Cell, Reader};
@@ -82,9 +83,10 @@ pub fn estimate(wallpaper: &Path, (w, h): (usize, usize), effects: Effects, seco
     let mut reader = Reader::open(wallpaper)?;
     let header = reader.header.clone();
     let parts = effects.parts();
+    let filter = Filter::new(effects, wallpaper)?;
     let mut versions = Vec::new();
     for n in 0..=parts.len() {
-        let renderer = Renderer::new(&header, w, h, Effects::new(&parts[..n]))?;
+        let renderer = Renderer::new(&header, w, h, &filter.with(Effects::new(&parts[..n])))?;
         let buffer = || {
             let mut px = vec![0; w * h];
             renderer.clear(&mut px);
@@ -189,7 +191,7 @@ pub fn text(v: &Value) -> String {
         ));
         for e in estimate["effects"].as_array().into_iter().flatten() {
             let effect = format!("+ {}", e["effect"].as_str().unwrap_or_default());
-            lines.push(format!("    {effect:<14}{:>6.1}%", number(&e["adds_cpu_percent"])));
+            lines.push(format!("    {effect:<14}{:>6.1}%", number(&e["adds_cpu_percent"]).max(0.0)));
         }
     }
     lines.join("\n")

@@ -1,7 +1,8 @@
 //! Screen effects applied during playback, on top of the drawn characters.
 //!
 //! The ones here only change each pixel by its own color and position, never by its neighbors. That keeps the drawing
-//! incremental: a cell that did not change does not need to be touched. `bloom` has its own file.
+//! incremental: a cell that did not change does not need to be touched. `bloom` and the ones that swap colors (`color`) have
+//! their own files.
 
 use clap::ValueEnum;
 use std::fmt;
@@ -22,6 +23,16 @@ pub enum Effect {
     Curve,
     /// Bright areas glow over what is around them
     Bloom,
+    /// 16 colors taken from the video, mixed in a dot pattern, as in old Japanese computers
+    Pc98,
+    /// Four shades of green, as in the Game Boy
+    Gameboy,
+    /// Single color: green phosphor, as in an old terminal
+    Green,
+    /// Single color: amber phosphor
+    Amber,
+    /// Darker image, so windows and icons stand out
+    Dim,
 }
 
 impl Effect {
@@ -34,6 +45,8 @@ impl Effect {
             Effect::Vignette => 35,
             Effect::Curve => 25,
             Effect::Bloom => 40,
+            Effect::Pc98 | Effect::Gameboy | Effect::Green | Effect::Amber => 100,
+            Effect::Dim => 30,
         }
     }
 
@@ -90,6 +103,11 @@ pub struct Effects {
     vignette: u8,
     curve: u8,
     bloom: u8,
+    pub pc98: u8,
+    pub gameboy: u8,
+    pub green: u8,
+    pub amber: u8,
+    pub dim: u8,
 }
 
 impl Effects {
@@ -109,6 +127,11 @@ impl Effects {
             vignette: amount(Effect::Vignette, true),
             curve: amount(Effect::Curve, false),
             bloom: amount(Effect::Bloom, false),
+            pc98: amount(Effect::Pc98, false),
+            gameboy: amount(Effect::Gameboy, false),
+            green: amount(Effect::Green, false),
+            amber: amount(Effect::Amber, false),
+            dim: amount(Effect::Dim, false),
         }
     }
 
@@ -126,6 +149,11 @@ impl Effects {
             (Effect::Mask, self.mask),
             (Effect::Curve, self.curve),
             (Effect::Bloom, self.bloom),
+            (Effect::Pc98, self.pc98),
+            (Effect::Gameboy, self.gameboy),
+            (Effect::Green, self.green),
+            (Effect::Amber, self.amber),
+            (Effect::Dim, self.dim),
         ];
         let mut parts = Vec::new();
         if list[..2].iter().all(|(e, amount)| *amount == e.default_amount()) {
@@ -486,6 +514,8 @@ mod tests {
             ("crt,scanlines=30", Some("scanlines=30,vignette")),
             ("scanlines=0,crt", Some("vignette")),
             ("mask=0", None),
+            ("dim,green,crt", Some("crt,green,dim")),
+            ("pc98=70,amber,gameboy", Some("pc98=70,gameboy,amber")),
             ("mask,future", Some("mask")),
             ("future", None),
             ("", None),

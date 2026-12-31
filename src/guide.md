@@ -32,8 +32,15 @@ animated wallpaper on Wayland. No command asks questions. Only `play` stays runn
 
 - bloom       Bright areas glow over what is around them. Good for skies, lights and night scenes.
 
+- pc98        16 colors taken from the video, mixed in a dot pattern, like games of old Japanese computers. Great for anime.
+- gameboy     Four shades of green, in a dot pattern.
+- green       Single color, like an old terminal. Try `crt,curve,bloom,green`.
+- amber       The same, in amber.
+- dim         Darker image, so windows and icons stand out.
+
 Combine them with commas and adjust each with an amount from 0 to 100: `--effect crt,curve=40,bloom=60`.
-Defaults: scanlines=55, mask=20, vignette=35, curve=25, bloom=40. `crt` has no amount; adjust its parts,
+Defaults: scanlines=55, mask=20, vignette=35, curve=25, bloom=40, dim=30 and 100 for
+the colors (less mixes them with the original: `pc98=60`). `crt` has no amount; adjust its parts,
 as in `crt,scanlines=30`.
 
 Effects are applied while playing, so there is nothing to convert again:

@@ -1,6 +1,6 @@
 //! In-memory XRGB8888 image, saved by ffmpeg.
 
-use crate::effect::Effects;
+use crate::color::Filter;
 use crate::format::{Cell, Header};
 use crate::render::Renderer;
 use anyhow::{Context, Result, ensure};
@@ -42,7 +42,7 @@ impl Image {
             glyphs,
         };
         let mut img = Self::new(w, h);
-        Renderer::new(&header, w, h, Effects::default())?.draw(&mut img.px, &cells);
+        Renderer::new(&header, w, h, &Filter::default())?.draw(&mut img.px, &cells);
         Ok(img)
     }
 

@@ -1,6 +1,6 @@
 //! Video or GIF → `.asciiw`. Reading the video is left to ffmpeg.
 
-use crate::effect::Effects;
+use crate::color::Filter;
 use crate::format::{Header, Writer};
 use crate::image::{Image, save};
 use crate::render::Renderer;
@@ -325,7 +325,7 @@ pub fn run(o: &Options, output: &Path) -> Result<Tone> {
     let partial = output.with_extension("asciiw.part");
     let header = src.header(o.style, &o.look, fps);
     // Fail now, rather than at playback, if the font lacks a character.
-    Renderer::new(&header, screen.0 as usize, screen.1 as usize, Effects::default())?;
+    Renderer::new(&header, screen.0 as usize, screen.1 as usize, &Filter::default())?;
     let tone = src.tone(&o.look)?;
     let mut mapper = src.mapper(o.style, &o.look, tone)?;
     let mut writer = Writer::create(&partial, header)?;
@@ -402,7 +402,7 @@ pub fn compare(o: &CompareOptions) -> Result<()> {
                 Ok(false)
             })?;
             let mut tile = Image::new(w, h);
-            Renderer::new(&src.header(style, &o.look, 1.0), w, h, Effects::default())?.draw(&mut tile.px, &mapper.cells);
+            Renderer::new(&src.header(style, &o.look, 1.0), w, h, &Filter::default())?.draw(&mut tile.px, &mapper.cells);
             let name = style.to_possible_value().context("style")?;
             place(i, &format!("{} {}", name.get_name(), src.grid.cols), &tile)?;
             i += 1;

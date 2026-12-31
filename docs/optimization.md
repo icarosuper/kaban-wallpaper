@@ -150,10 +150,12 @@ the glow of each cell is kept four times (the state, the two buffers and what is
 Not done: keeping the source of each pixel of the curved screen in a table. It would take about 8 MB at 1080p, almost half of what
 the whole process uses.
 
+The effects that swap colors, on top of these: `pc98` adds ~0.3 point and `dim`, nothing measurable.
+
 ### Is the estimate right?
 
 It tends to be low. With the first version, at 1080p: 7.6% against 8.3 to 8.6% on screen (`crt,curve=40`) and 9.8% against 11.4%
-(`crt,curve=30,bloom=25`). It goes through the whole video, while a measurement covers a few seconds, and it does not include
+(`crt,curve=30,bloom=25`). With the current one, 5.6% against 6.6% for the latter. It goes through the whole video, while a measurement covers a few seconds, and it does not include
 talking to the compositor.
 
 ## Compared with decoding the video

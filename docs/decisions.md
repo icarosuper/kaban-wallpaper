@@ -64,6 +64,11 @@ cells, which would make a pixel depend on its neighbors. The scanlines follow th
 in blocks, blurred there and spread over the cells as one color each. A block only changes its glow when the difference is visible
 (3 in 255), so small movements do not redraw what is around them.
 
+The effects that swap colors work on the color of the cell, before drawing, so they cost almost nothing. The dot pattern depends
+only on the position of the cell; if it depended on the neighbors, as in error diffusion, one change would redraw the rest of the row.
+`pc98` takes its colors from the whole video when it opens (~0.2 s for 3500 frames): a fixed palette would suit few videos,
+and one per scene would make the colors jump. `dim` comes last, or the scanlines would give the light back.
+
 Amounts go from 0 to 100 in every effect, instead of each having its own unit. `crt` is only a shortcut, so it has none.
 
 In `crt`, each cell has a whole number of scanlines; any other distance would beat against the characters. The brightness

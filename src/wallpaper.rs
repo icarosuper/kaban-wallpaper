@@ -2,7 +2,7 @@
 //! memory: this process never opens a GPU context.
 
 use crate::bloom::Bloom;
-use crate::effect::Effects;
+use crate::color::Filter;
 use crate::format::{Cell, Reader};
 use crate::render::{Drawn, Renderer};
 use anyhow::{Context, Result, bail};
@@ -100,7 +100,7 @@ struct State {
 struct Player {
     reader: Reader,
     cells: Vec<Cell>,
-    effects: Effects,
+    filter: Filter,
 }
 
 pub struct Monitor {
@@ -143,13 +143,13 @@ pub fn monitors() -> Result<Vec<Monitor>> {
         .collect())
 }
 
-pub fn run(file: &Path, outputs: Vec<String>, effects: Effects) -> Result<()> {
+pub fn run(file: &Path, outputs: Vec<String>, filter: Filter) -> Result<()> {
     let reader = Reader::open(file)?;
     let cells = vec![Cell::default(); reader.header.cells()];
     let period = Duration::from_secs_f64(1000.0 / reader.header.fps_milli as f64);
 
     let animated = reader.header.frames > 1;
-    let mut player = Player { reader, cells, effects };
+    let mut player = Player { reader, cells, filter };
     player.reader.next_frame(&mut player.cells)?;
     let (conn, mut queue, mut st) = connect(outputs, Some(player))?;
     let qh = queue.handle();
@@ -247,7 +247,7 @@ impl State {
     }
 
     fn draw(&mut self, i: usize, qh: &QueueHandle<Self>) -> Result<()> {
-        let Some(Player { reader, cells, effects }) = &self.player else {
+        let Some(Player { reader, cells, filter }) = &self.player else {
             return Ok(());
         };
         let s = &mut self.screens[i];
@@ -258,7 +258,7 @@ impl State {
         let size = (s.size.0 * s.scale, s.size.1 * s.scale);
         if s.canvas.as_ref().is_none_or(|c| c.size != size) {
             let shm = self.globals.shm.as_ref().context("wl_shm")?;
-            s.canvas = Some(canvas(shm, reader, size, *effects, qh)?);
+            s.canvas = Some(canvas(shm, reader, size, filter, qh)?);
             s.shown = Drawn::default();
         }
         let Some(canvas) = &mut s.canvas else { return Ok(()) };
@@ -298,9 +298,9 @@ impl State {
 }
 
 /// Two buffers: one on screen, the other to draw on.
-fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), effects: Effects, qh: &QueueHandle<State>) -> Result<Canvas> {
+fn canvas(shm: &wl_shm::WlShm, reader: &Reader, size: (i32, i32), filter: &Filter, qh: &QueueHandle<State>) -> Result<Canvas> {
     let (w, h) = (size.0 as usize, size.1 as usize);
-    let renderer = Renderer::new(&reader.header, w, h, effects)?;
+    let renderer = Renderer::new(&reader.header, w, h, filter)?;
     let bytes = w * h * 4;
     let mut buffers = Vec::new();
     for _ in 0..2 {

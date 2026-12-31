@@ -1,10 +1,12 @@
 //! Draws the character grid into an XRGB8888 buffer, using only the CPU.
 
 use crate::bloom::Bloom;
-use crate::effect::{Curve, Effects, Grid, Shade};
+use crate::color::{Filter, Recolor};
+use crate::effect::{Curve, Grid, Shade};
 use crate::format::{Cell, Header};
 use crate::style::BRAILLE_BITS;
 use anyhow::{Result, anyhow, ensure};
+use std::rc::Rc;
 
 const FONT: &[u8] = include_bytes!("../assets/LiberationMono-Bold.ttf");
 
@@ -39,6 +41,7 @@ pub struct Renderer {
     peak: Vec<u16>,
     shade: Option<Shade>,
     curve: Option<Curve>,
+    recolor: Rc<Recolor>,
     cells: usize,
     /// With `bloom`: what is needed to create its state.
     bloom: Option<(Header, usize, f32)>,
@@ -46,7 +49,8 @@ pub struct Renderer {
 
 impl Renderer {
     /// Fits the grid to the screen with whole-pixel cells and centers it.
-    pub fn new(h: &Header, width: usize, height: usize, effects: Effects) -> Result<Self> {
+    pub fn new(h: &Header, width: usize, height: usize, filter: &Filter) -> Result<Self> {
+        let effects = filter.effects;
         let (cols, rows) = (h.cols as usize, h.rows as usize);
         let (aw, ah) = (h.cell.0 as f32, h.cell.1 as f32);
         let scale = (width as f32 / (cols as f32 * aw)).min(height as f32 / (rows as f32 * ah));
@@ -60,6 +64,7 @@ impl Renderer {
         let atlas = atlas(&h.glyphs, cw, ch)?;
         let peak = atlas.chunks(cw * ch).map(|g| g.iter().copied().max().unwrap_or(0)).collect();
         let [r, g, b] = h.background;
+        let recolor = Recolor::new(filter, cols);
         let (x0, y0) = (width.saturating_sub(cols * cw) / 2, height.saturating_sub(rows * ch) / 2);
         let grid = Grid {
             origin: (x0, y0),
@@ -74,7 +79,8 @@ impl Renderer {
             ch,
             x0,
             y0,
-            background: u32::from_be_bytes([0, r, g, b]),
+            background: recolor.apply(u32::from_be_bytes([0, r, g, b]), 0),
+            recolor: Rc::new(recolor),
             tint: h.tint as u32 + (h.tint >> 7) as u32,
             atlas,
             peak,
@@ -86,21 +92,20 @@ impl Renderer {
     }
 
     pub fn clear(&self, px: &mut [u32]) {
-        if let (Some(shade), Some(curve)) = (&self.shade, &self.curve) {
+        let color = self.recolor.dim(self.background);
+        let Some(shade) = &self.shade else { return px.fill(color) };
+        let limit = shade.limit(self.background, 0);
+        if let Some(curve) = &self.curve {
             for (i, p) in px.iter_mut().enumerate() {
                 let (x, y) = (i % self.width, i / self.width);
-                *p = curve
-                    .source(x, y)
-                    .map_or(0, |line| shade.curved(self.background, x, line, shade.limit(self.background, 0)));
+                *p = curve.source(x, y).map_or(0, |line| shade.curved(color, x, line, limit));
             }
             return;
         }
-        px.fill(self.background);
-        if let Some(shade) = &self.shade {
-            px.chunks_mut(self.width)
-                .enumerate()
-                .for_each(|(y, line)| shade.line(line, 0, y, shade.limit(self.background, 0)));
-        }
+        px.fill(color);
+        px.chunks_mut(self.width)
+            .enumerate()
+            .for_each(|(y, line)| shade.line(line, 0, y, limit));
     }
 
     /// Draws a complete frame, from scratch.
@@ -176,11 +181,18 @@ impl Renderer {
             .chunks(size)
             .map(|g| self.tint + (256 - self.tint) * ink(g) / 256)
             .collect();
-        Some(Bloom::new(header, (self.cw, self.ch), *height, weight, *amount))
+        Some(Bloom::new(
+            header,
+            (self.cw, self.ch),
+            *height,
+            weight,
+            *amount,
+            self.recolor.clone(),
+        ))
     }
 
     fn cell(&self, px: &mut [u32], (col, row): (usize, usize), c: Cell, light: u32) {
-        let mut color = rgb565_to_u32(c.color);
+        let mut color = self.recolor.color(c.color, row * self.cols + col);
         let mut background = mixer(color, self.background)(self.tint);
         if light != 0 {
             // The mix of the two colors is linear, so the light only has to be added here, not to each pixel.
@@ -189,15 +201,19 @@ impl Renderer {
         let (x, y) = (self.x0 + col * self.cw, self.y0 + row * self.ch);
         let size = self.cw * self.ch;
         let glyph = &self.atlas[c.glyph as usize * size..][..size];
-        let mix = mixer(color, background);
         let peak = self.peak[c.glyph as usize] as u32;
-        if let (Some(shade), Some(curve)) = (&self.shade, &self.curve) {
-            let limit = shade.limit(mix(peak), background);
+        let shade = self
+            .shade
+            .as_ref()
+            .map(|s| (s, s.limit(mixer(color, background)(peak), background)));
+        // After the limit: otherwise the scanlines would give back the light that `dim` takes.
+        (color, background) = (self.recolor.dim(color), self.recolor.dim(background));
+        let mix = mixer(color, background);
+        if let (Some((shade, limit)), Some(curve)) = (shade, &self.curve) {
             return curve.cell(px, row * self.cols + col, |x, i, line| {
                 shade.curved(mix(glyph[i] as u32), x, line, limit)
             });
         }
-        let shade = self.shade.as_ref().map(|s| (s, s.limit(mix(peak), background)));
         let visible = self.cw.min(self.width - x);
         let blank = peak == 0;
         let lines = px[y * self.width..].chunks_mut(self.width).zip(glyph.chunks(self.cw));
@@ -233,7 +249,7 @@ fn add_light(color: u32, light: u32) -> u32 {
 /// Mixes two colors: `a` parts of `over` and 256 - `a` of `under`, in each channel.
 /// Everything that does not depend on `a` is computed once per cell: this is the program's hottest loop.
 #[inline]
-fn mixer(over: u32, under: u32) -> impl Fn(u32) -> u32 {
+pub fn mixer(over: u32, under: u32) -> impl Fn(u32) -> u32 {
     const RB: u32 = 0xff00ff;
     const G: u32 = 0x00ff00;
     let (rb, g) = ((under & RB) << 8, (under & G) << 8);
@@ -373,29 +389,29 @@ mod tests {
 
     #[test]
     fn fills_the_screen_and_centers_the_rest() {
-        let r = Renderer::new(&header(320, 135), 1920, 1080, Effects::default()).unwrap();
+        let r = Renderer::new(&header(320, 135), 1920, 1080, &Filter::default()).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (6, 8, 0, 0));
-        let r = Renderer::new(&header(320, 135), 2560, 1440, Effects::default()).unwrap();
+        let r = Renderer::new(&header(320, 135), 2560, 1440, &Filter::default()).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (8, 10, 0, 45));
         // 1080 / 203 rows gives a width of 3.99: it must not become 3.
-        let r = Renderer::new(&header(480, 203), 1920, 1080, Effects::default()).unwrap();
+        let r = Renderer::new(&header(480, 203), 1920, 1080, &Filter::default()).unwrap();
         assert_eq!((r.cw, r.ch), (4, 5));
         // The last row overflows the screen by 5 pixels: it is clipped, without shrinking the characters or panicking.
         let h = Header {
             cell: (5, 7),
             ..header(384, 155)
         };
-        let r = Renderer::new(&h, 1920, 1080, Effects::default()).unwrap();
+        let r = Renderer::new(&h, 1920, 1080, &Filter::default()).unwrap();
         assert_eq!((r.cw, r.ch, r.x0, r.y0), (5, 7, 0, 0));
         r.draw(&mut vec![0; 1920 * 1080], &vec![Cell { glyph: 1, color: 0xffff }; 384 * 155]);
         let h = Header {
             cell: (7, 9),
             ..header(275, 120)
         };
-        let r = Renderer::new(&h, 1920, 1080, Effects::default()).unwrap();
+        let r = Renderer::new(&h, 1920, 1080, &Filter::default()).unwrap();
         let mut px = vec![0; 1920 * 1080];
         r.draw(&mut px, &vec![Cell { glyph: 1, color: 0xffff }; 275 * 120]);
-        assert!(Renderer::new(&header(4000, 100), 1920, 1080, Effects::default()).is_err());
+        assert!(Renderer::new(&header(4000, 100), 1920, 1080, &Filter::default()).is_err());
     }
 
     #[test]
@@ -413,7 +429,7 @@ mod tests {
             cell,
             ..header(cols, rows)
         };
-        let r = Renderer::new(&h, 1920, 1080, Effects::from_name(effects)).unwrap();
+        let r = Renderer::new(&h, 1920, 1080, &Filter::from_name(effects)).unwrap();
         let mut px = vec![0; 1920 * 1080];
         r.draw(&mut px, &vec![Cell { glyph: 0, color: 0xffff }; cols as usize * rows as usize]);
         let curve = r.curve.as_ref().unwrap();
@@ -434,7 +450,7 @@ mod tests {
                 ..header(1, 1)
             };
             let mut px = vec![0; 30 * 40];
-            Renderer::new(&h, 30, 40, Effects::default())
+            Renderer::new(&h, 30, 40, &Filter::default())
                 .unwrap()
                 .draw(&mut px, &[Cell { glyph, color: 0xf800 }]);
             px[0]
@@ -456,13 +472,23 @@ mod tests {
 
     #[test]
     fn updating_only_changes_equals_redrawing() {
-        for effect in ["", "crt", "crt,mask", "curve", "crt,mask,curve", "bloom", "crt,curve=100,bloom=80"] {
-            check_updating(Effects::from_name(effect));
+        for effect in [
+            "",
+            "crt",
+            "crt,mask",
+            "curve",
+            "crt,mask,curve",
+            "bloom",
+            "crt,curve=100,bloom=80",
+            "crt,bloom,pc98,dim",
+            "gameboy,amber=50",
+        ] {
+            check_updating(&Filter::from_name(effect));
         }
     }
 
-    fn check_updating(effects: Effects) {
-        let r = Renderer::new(&header(10, 5), 200, 120, effects).unwrap();
+    fn check_updating(filter: &Filter) {
+        let r = Renderer::new(&header(10, 5), 200, 120, filter).unwrap();
         let a = vec![Cell { glyph: 1, color: 0xffff }; 50];
         let mut b = a.clone();
         b[23] = Cell { glyph: 0, color: 0 };

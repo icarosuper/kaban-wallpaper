@@ -48,8 +48,9 @@ Up close, it is all characters (`brightness`):
 | `braille` | Dots, the most detailed |
 
 Effects go on top of any style, without converting again: `kaban start name --effect crt,curve=40,bloom` looks like an old
-tube monitor, with scanlines, darker edges, curved glass and glowing lights. Each one can be used alone and adjusted from 0
-to 100, and `kaban usage name --effect crt,curve,bloom` estimates how much CPU each adds before you apply them.
+tube monitor, with scanlines, darker edges, curved glass and glowing lights. There are also
+palettes (`pc98`, with 16 colors taken from the video, and `gameboy`), phosphors (`green` and `amber`) and `dim`. Each one can
+be used alone and adjusted from 0 to 100, and `kaban usage name --effect crt,curve,bloom` estimates how much CPU each adds before you apply them.
 
 ## Why I made this
 

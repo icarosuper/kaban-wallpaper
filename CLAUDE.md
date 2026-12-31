@@ -35,6 +35,7 @@ builds with musl (static binary) and publishes. `scripts/package.sh` builds the 
 | `src/render.rs` | Draws characters into pixels, on the CPU |
 | `src/effect.rs` | Screen effects (`--effect`), applied to the drawn pixels |
 | `src/bloom.rs` | The `bloom` effect, computed on the character grid |
+| `src/color.rs` | Effects that swap colors: `pc98`, `gameboy`, `green`, `amber`, `dim` |
 | `src/usage.rs` | `usage`: measures playback and estimates the cost of each effect |
 | `src/wallpaper.rs` | Wayland: monitors, surfaces, frame pacing |
 | `src/control.rs` | Background: `start`, `stop`, `status` |
