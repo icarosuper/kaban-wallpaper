@@ -159,55 +159,140 @@ const PITCH: f32 = 3.0;
 /// How much the image shrinks at the corners, horizontally and vertically, with `curve=100`.
 const CURVE: (f32, f32) = (1.0 / 9.0, 1.0 / 4.0);
 /// Scanline gains per pixel when the screen is curved, because the lines fall between pixels.
-const STEPS: usize = 8;
+const STEPS: usize = 1 << STEP_BITS;
+const STEP_BITS: u32 = 3;
+
+/// Bits after the point in the positions of the curved screen: whole numbers are much faster here than `f32`. With 14, the
+/// largest size that `snapshot` accepts (65535) still fits.
+const FRACTION: u32 = 14;
 
 /// Where each pixel of the curved screen comes from in the flat image. It does not change with time, so an unchanged cell
 /// still does not need to be redrawn.
 pub struct Curve {
     size: (f32, f32),
     strength: (f32, f32),
-    /// Horizontal stretch of each line and vertical stretch of each column.
-    lines: Vec<f32>,
-    cols: Vec<f32>,
+    /// Horizontal stretch of each line and vertical stretch of each column, with `FRACTION` bits.
+    lines: Vec<i32>,
+    cols: Vec<i32>,
+    /// 1 / `lines`.
+    shrink: Vec<f32>,
+    grid: Grid,
+    /// First and last (exclusive) line of pixels of each cell. Finding them takes longer than drawing the cell.
+    spans: Vec<(u16, u16)>,
+}
+
+/// Where the cells are in the flat image, in pixels.
+#[derive(Clone, Copy)]
+pub struct Grid {
+    pub origin: (usize, usize),
+    pub cell: (usize, usize),
+    pub cols: usize,
+    pub rows: usize,
+}
+
+/// Position of pixel `i`, of `n`, after the stretch from the middle. With `FRACTION` bits.
+#[inline]
+fn stretched(i: usize, n: usize, stretch: i32) -> i32 {
+    // Twice the distance, because the centers of the pixels are at halves.
+    let twice = (2 * i as i32 + 1 - n as i32) * stretch;
+    ((n as i32) << (FRACTION - 1)) + (twice >> 1)
 }
 
 impl Curve {
-    pub fn new(effects: Effects, (width, height): (usize, usize)) -> Option<Self> {
-        let stretch = |n: usize, k: f32| {
-            (0..n)
-                .map(|i| 1.0 + k * ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0).powi(2))
-                .collect()
+    pub fn new(effects: Effects, (width, height): (usize, usize), grid: Grid) -> Option<Self> {
+        if effects.curve == 0 {
+            return None;
+        }
+        let stretch = |n: usize, k: f32| -> Vec<i32> {
+            let at = |i: usize| 1.0 + k * ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0).powi(2);
+            (0..n).map(|i| (at(i) * (1 << FRACTION) as f32) as i32).collect()
         };
         let amount = effects.curve as f32 / 100.0;
         let strength = (CURVE.0 * amount, CURVE.1 * amount);
-        (effects.curve > 0).then(|| Self {
+        let lines = stretch(height, strength.0);
+        let mut curve = Self {
             size: (width as f32, height as f32),
             strength,
-            lines: stretch(height, strength.0),
+            shrink: lines.iter().map(|&s| (1 << FRACTION) as f32 / s as f32).collect(),
+            lines,
             cols: stretch(width, strength.1),
-        })
+            grid,
+            spans: vec![],
+        };
+        curve.spans = (0..grid.cols * grid.rows).map(|i| curve.span(i)).collect();
+        Some(curve)
     }
 
-    /// The point of the flat image shown at a pixel, or nothing outside the glass.
+    /// The line of the flat image shown at a pixel, with `FRACTION` bits, or nothing outside the glass.
+    pub fn source(&self, x: usize, y: usize) -> Option<i32> {
+        let (width, height) = (self.cols.len(), self.lines.len());
+        let inside = (self.edge(0, y)..self.edge(width, y)).contains(&x);
+        let sy = stretched(y, height, self.cols[x]);
+        (inside && (0..(height as i32) << FRACTION).contains(&sy)).then_some(sy)
+    }
+
+    /// Top left corner of a cell in the flat image.
     #[inline]
-    pub fn source(&self, x: usize, y: usize) -> Option<(f32, f32)> {
-        let (cx, cy) = (self.size.0 / 2.0, self.size.1 / 2.0);
-        let sx = cx + (x as f32 + 0.5 - cx) * self.lines[y];
-        let sy = cy + (y as f32 + 0.5 - cy) * self.cols[x];
-        ((0.0..self.size.0).contains(&sx) && (0.0..self.size.1).contains(&sy)).then_some((sx, sy))
+    fn corner(&self, i: usize) -> (usize, usize) {
+        let Grid { origin, cell, cols, .. } = self.grid;
+        (origin.0 + i % cols * cell.0, origin.1 + i / cols * cell.1)
+    }
+
+    /// The lines that have some pixel of a cell.
+    fn span(&self, i: usize) -> (u16, u16) {
+        let ((x0, y0), (w, h)) = (self.corner(i), self.grid.cell);
+        let (top, bottom) = self.near(x0, y0, w, h);
+        let height = self.lines.len();
+        let shows = |y: &usize| {
+            (self.edge(x0, *y)..self.edge(x0 + w, *y)).any(|x| {
+                let line = stretched(*y, height, self.cols[x]) >> FRACTION;
+                (y0 as i32..(y0 + h) as i32).contains(&line)
+            })
+        };
+        let first = (top..bottom).find(shows).unwrap_or(bottom);
+        let last = (first..bottom).rfind(shows).map_or(first, |y| y + 1);
+        (first as u16, last as u16)
+    }
+
+    /// Draws the pixels that show a cell of the flat image. `color` gets the column, which pixel of the cell it shows and the
+    /// line of the flat image, as in `source`.
+    #[inline]
+    pub fn cell(&self, px: &mut [u32], i: usize, color: impl Fn(usize, usize, i32) -> u32) {
+        let (width, height) = (self.cols.len(), self.lines.len());
+        let ((x0, y0), (w, h)) = (self.corner(i), self.grid.cell);
+        // The last row may go past the edge of the screen.
+        let shown = (h.min(height.saturating_sub(y0)) << FRACTION) as u32;
+        let (left, up) = ((x0 as i32) << FRACTION, (y0 as i32) << FRACTION);
+        let (top, bottom) = self.spans[i];
+        for y in top as usize..bottom as usize {
+            let (start, end) = (self.edge(x0, y), self.edge(x0 + w, y));
+            let step = self.lines[y];
+            let mut sx = stretched(start, width, step) - left;
+            let line = &mut px[y * width + start..y * width + end];
+            for ((x, p), &stretch) in (start..end).zip(line).zip(&self.cols[start..end]) {
+                let sy = stretched(y, height, stretch);
+                // As unsigned, what is above the cell becomes a huge number. The lines outside belong to other cells.
+                let inside = (sy - up) as u32;
+                if inside < shown {
+                    // Rounding may leave the pixel at the edge a hair outside.
+                    let gx = (sx >> FRACTION).clamp(0, w as i32 - 1) as usize;
+                    *p = color(x, (inside >> FRACTION) as usize * w + gx, sy);
+                }
+                sx += step;
+            }
+        }
     }
 
     /// The first pixel of line `y` that shows column `x` of the flat image or a later one. Neighboring cells share this
     /// edge, so there is neither a gap nor an overlap between them.
     #[inline]
-    pub fn edge(&self, x: usize, y: usize) -> usize {
+    fn edge(&self, x: usize, y: usize) -> usize {
         let cx = self.size.0 / 2.0;
-        ((x as f32 - cx) / self.lines[y] + cx + 0.5).clamp(0.0, self.size.0) as usize
+        ((x as f32 - cx) * self.shrink[y] + cx + 0.5).clamp(0.0, self.size.0) as usize
     }
 
-    /// The lines that may show a cell of the flat image, as (top, bottom), without the last one. Cheaper than `bounds`.
-    #[inline]
-    pub fn cell_lines(&self, x: usize, y: usize, w: usize, h: usize) -> (usize, usize) {
+    /// The lines that may show a cell of the flat image, as (top, bottom), without the last one. There may be some to spare.
+    fn near(&self, x: usize, y: usize, w: usize, h: usize) -> (usize, usize) {
         let (cx, cy) = (self.size.0 / 2.0, self.size.1 / 2.0);
         let (sx, sy) = ((x as f32 + w as f32 / 2.0) / cx - 1.0, (y as f32 + h as f32 / 2.0) / cy - 1.0);
         let (mut px, mut py) = (sx, sy);
@@ -304,46 +389,46 @@ impl Shade {
         })
     }
 
-    /// The color of a pixel in column `x` of a curved screen that shows line `y` of the flat image.
+    /// The largest gain for a cell whose brightest color is one of these. It is the same for the whole cell: one per pixel
+    /// costs more and evens out the character and its background.
     #[inline]
-    pub fn curved(&self, color: u32, x: usize, y: f32) -> u32 {
-        let row = self.rows[((y * STEPS as f32) as usize).min(self.rows.len() - 1)];
-        let (rgb, gain) = self.split(color, row);
-        match &self.stripes {
-            Some(stripes) => join(rgb, stripes[x].map(|c| gain * c >> 8)),
-            None => join(rgb, [gain * self.cols[x] >> 8; 3]),
-        }
+    pub fn limit(&self, a: u32, b: u32) -> u32 {
+        let strongest = |color: u32| color.to_be_bytes().into_iter().max().unwrap_or(0);
+        self.limit[strongest(a).max(strongest(b)) as usize]
     }
 
+    /// The color of a pixel in column `x` of a curved screen that shows line `y` of the flat image, as given by `Curve`.
     #[inline]
-    fn split(&self, color: u32, row: u32) -> ([u8; 3], u32) {
-        let [_, r, g, b] = color.to_be_bytes();
-        ([r, g, b], row.min(self.limit[r.max(g).max(b) as usize]))
+    pub fn curved(&self, color: u32, x: usize, y: i32, limit: u32) -> u32 {
+        let gain = self.rows[(y >> (FRACTION - STEP_BITS)) as usize].min(limit);
+        match &self.stripes {
+            Some(stripes) => scale(color, stripes[x].map(|c| gain * c >> 8)),
+            None => scale(color, [gain * self.cols[x] >> 8; 3]),
+        }
     }
 
     /// Applies the effect to the pixels of line `y` that start at column `x`.
     #[inline]
-    pub fn line(&self, px: &mut [u32], x: usize, y: usize) {
-        let row = self.rows[y];
+    pub fn line(&self, px: &mut [u32], x: usize, y: usize, limit: u32) {
+        let gain = self.rows[y].min(limit);
         // Two loops: without the stripes, a single gain per pixel is enough.
         if let Some(stripes) = &self.stripes {
             for (p, cols) in px.iter_mut().zip(&stripes[x..]) {
-                let (rgb, gain) = self.split(*p, row);
-                *p = join(rgb, cols.map(|c| gain * c >> 8));
+                *p = scale(*p, cols.map(|c| gain * c >> 8));
             }
         } else {
             for (p, col) in px.iter_mut().zip(&self.cols[x..]) {
-                let (rgb, gain) = self.split(*p, row);
-                *p = join(rgb, [gain * col >> 8; 3]);
+                *p = scale(*p, [gain * col >> 8; 3]);
             }
         }
     }
 }
 
+/// Multiplies each channel by its gain, in 256ths.
 #[inline]
-fn join([r, g, b]: [u8; 3], [gr, gg, gb]: [u32; 3]) -> u32 {
-    let channel = |value: u8, gain: u32| value as u32 * gain >> 8;
-    channel(r, gr) << 16 | channel(g, gg) << 8 | channel(b, gb)
+fn scale(color: u32, [r, g, b]: [u32; 3]) -> u32 {
+    let channel = |shift: u32, gain: u32| (color >> shift & 255) * gain >> 8 << shift;
+    channel(16, r) | channel(8, g) | channel(0, b)
 }
 
 #[cfg(test)]
@@ -356,7 +441,7 @@ mod tests {
         let mut sum = [0.0; 3];
         for y in 140..155 {
             let mut line = [color; 15];
-            shade.line(&mut line, 141, y);
+            shade.line(&mut line, 141, y, shade.limit(color, 0));
             for p in line {
                 let [_, rgb @ ..] = p.to_be_bytes();
                 sum.iter_mut().zip(rgb).for_each(|(s, c)| *s += c as f32 / 225.0);
@@ -417,7 +502,9 @@ mod tests {
         let changes = |effects: &str| {
             let shade = Shade::new(Effects::from_name(effects), (300, 300), 6, 0).unwrap();
             let mut px = vec![0x808080; 300 * 300];
-            px.chunks_mut(300).enumerate().for_each(|(y, l)| shade.line(l, 0, y));
+            px.chunks_mut(300)
+                .enumerate()
+                .for_each(|(y, l)| shade.line(l, 0, y, shade.limit(0x808080, 0)));
             let at = |x: usize, y: usize| px[y * 300 + x];
             [
                 at(150, 150) != at(150, 151),
@@ -435,7 +522,7 @@ mod tests {
     fn crt_has_no_vertical_lines() {
         let shade = Shade::new(Effects::from_name("crt"), (300, 300), 5, 0).unwrap();
         let mut line = [0xff8040; 9];
-        shade.line(&mut line, 146, 150);
+        shade.line(&mut line, 146, 150, shade.limit(0xff8040, 0));
         // The darker edges may still change a channel by one step.
         let same = |a: u32, b: u32| a.to_be_bytes().iter().zip(b.to_be_bytes()).all(|(a, b)| a.abs_diff(b) <= 1);
         assert!(line.iter().all(|p| same(*p, line[0])), "{line:x?}");

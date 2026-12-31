@@ -1,7 +1,7 @@
 //! Draws the character grid into an XRGB8888 buffer, using only the CPU.
 
 use crate::bloom::Bloom;
-use crate::effect::{Curve, Effects, Shade};
+use crate::effect::{Curve, Effects, Grid, Shade};
 use crate::format::{Cell, Header};
 use crate::style::BRAILLE_BITS;
 use anyhow::{Result, anyhow, ensure};
@@ -35,7 +35,8 @@ pub struct Renderer {
     tint: u32,
     /// Opacity (0 to 256) of each pixel, one character after another.
     atlas: Vec<u16>,
-    blank: Vec<bool>,
+    /// The most opaque pixel of each character; 0 if it is blank.
+    peak: Vec<u16>,
     shade: Option<Shade>,
     curve: Option<Curve>,
     cells: usize,
@@ -57,22 +58,28 @@ impl Renderer {
         let (cw, ch) = (fit(aw * scale, cols, width), fit(ah * scale, rows, height));
         ensure!(cw > 0 && ch > 0, "grid {cols}x{rows} is too large for {width}x{height}");
         let atlas = atlas(&h.glyphs, cw, ch)?;
-        let blank = atlas.chunks(cw * ch).map(|g| g.iter().all(|&a| a == 0)).collect();
+        let peak = atlas.chunks(cw * ch).map(|g| g.iter().copied().max().unwrap_or(0)).collect();
         let [r, g, b] = h.background;
-        let y0 = height.saturating_sub(rows * ch) / 2;
+        let (x0, y0) = (width.saturating_sub(cols * cw) / 2, height.saturating_sub(rows * ch) / 2);
+        let grid = Grid {
+            origin: (x0, y0),
+            cell: (cw, ch),
+            cols,
+            rows,
+        };
         Ok(Self {
             width,
             cols,
             cw,
             ch,
-            x0: width.saturating_sub(cols * cw) / 2,
+            x0,
             y0,
             background: u32::from_be_bytes([0, r, g, b]),
             tint: h.tint as u32 + (h.tint >> 7) as u32,
             atlas,
-            blank,
+            peak,
             shade: Shade::new(effects, (width, height), ch, y0),
-            curve: Curve::new(effects, (width, height)),
+            curve: Curve::new(effects, (width, height), grid),
             cells: cols * rows,
             bloom: effects.bloom().map(|amount| (h.clone(), height, amount)),
         })
@@ -82,13 +89,17 @@ impl Renderer {
         if let (Some(shade), Some(curve)) = (&self.shade, &self.curve) {
             for (i, p) in px.iter_mut().enumerate() {
                 let (x, y) = (i % self.width, i / self.width);
-                *p = curve.source(x, y).map_or(0, |(_, sy)| shade.curved(self.background, x, sy));
+                *p = curve
+                    .source(x, y)
+                    .map_or(0, |line| shade.curved(self.background, x, line, shade.limit(self.background, 0)));
             }
             return;
         }
         px.fill(self.background);
         if let Some(shade) = &self.shade {
-            px.chunks_mut(self.width).enumerate().for_each(|(y, line)| shade.line(line, 0, y));
+            px.chunks_mut(self.width)
+                .enumerate()
+                .for_each(|(y, line)| shade.line(line, 0, y, shade.limit(self.background, 0)));
         }
     }
 
@@ -179,11 +190,16 @@ impl Renderer {
         let size = self.cw * self.ch;
         let glyph = &self.atlas[c.glyph as usize * size..][..size];
         let mix = mixer(color, background);
+        let peak = self.peak[c.glyph as usize] as u32;
         if let (Some(shade), Some(curve)) = (&self.shade, &self.curve) {
-            return self.curved_cell(shade, curve, px, (x, y), |i| mix(glyph[i] as u32));
+            let limit = shade.limit(mix(peak), background);
+            return curve.cell(px, row * self.cols + col, |x, i, line| {
+                shade.curved(mix(glyph[i] as u32), x, line, limit)
+            });
         }
+        let shade = self.shade.as_ref().map(|s| (s, s.limit(mix(peak), background)));
         let visible = self.cw.min(self.width - x);
-        let blank = self.blank[c.glyph as usize];
+        let blank = peak == 0;
         let lines = px[y * self.width..].chunks_mut(self.width).zip(glyph.chunks(self.cw));
         for (i, (line, alpha)) in lines.enumerate() {
             let line = &mut line[x..x + visible];
@@ -192,25 +208,8 @@ impl Renderer {
             } else {
                 line.iter_mut().zip(alpha).for_each(|(p, &a)| *p = mix(a as u32));
             }
-            if let Some(shade) = &self.shade {
-                shade.line(line, x, y + i);
-            }
-        }
-    }
-
-    /// Draws, already with the effects, the pixels of a curved screen that show the cell at (x0, y0).
-    fn curved_cell(&self, shade: &Shade, curve: &Curve, px: &mut [u32], (x0, y0): (usize, usize), color: impl Fn(usize) -> u32) {
-        let (top, bottom) = curve.cell_lines(x0, y0, self.cw, self.ch);
-        for y in top..bottom {
-            for x in curve.edge(x0, y)..curve.edge(x0 + self.cw, y) {
-                let Some((sx, sy)) = curve.source(x, y) else { continue };
-                // The lines above and below belong to other cells.
-                let gy = (sy as usize).wrapping_sub(y0);
-                if gy < self.ch {
-                    // Rounding may leave the pixel at the edge a hair outside.
-                    let gx = (sx as usize).saturating_sub(x0).min(self.cw - 1);
-                    px[y * self.width + x] = shade.curved(color(gy * self.cw + gx), x, sy);
-                }
+            if let Some((shade, limit)) = shade {
+                shade.line(line, x, y + i, limit);
             }
         }
     }

@@ -27,6 +27,8 @@ pub struct Bloom {
     weight: Vec<u32>,
     cells: Vec<Cell>,
     sums: Vec<Light>,
+    /// What turns the sum of each block into an average, with 16 bits after the point: the last ones may have fewer cells.
+    share: Vec<i32>,
     blocks: Vec<Light>,
     changed: Vec<bool>,
     glow: Vec<u32>,
@@ -42,6 +44,11 @@ impl Bloom {
         let block = (cells_per(cell.0), cells_per(cell.1));
         let size = (cols.div_ceil(block.0), rows.div_ceil(block.1));
         let n = size.0 * size.1;
+        let share = |i: usize| {
+            let across = block.0.min(cols - i % size.0 * block.0);
+            let down = block.1.min(rows - i / size.0 * block.1);
+            (1 << 16) / (across * down) as i32
+        };
         Self {
             cols,
             size,
@@ -50,6 +57,7 @@ impl Bloom {
             weight,
             cells: vec![Cell::UNDRAWN; cols * rows],
             sums: vec![[0; 3]; n],
+            share: (0..n).map(share).collect(),
             blocks: vec![[0; 3]; n],
             changed: vec![false; n],
             glow: vec![0; cols * rows],
@@ -65,9 +73,9 @@ impl Bloom {
     /// Follows a new frame.
     pub fn update(&mut self, cells: &[Cell]) {
         let mut moved = false;
-        for (i, &new) in cells.iter().enumerate() {
-            let old = std::mem::replace(&mut self.cells[i], new);
-            if old != new {
+        for (i, (held, &new)) in self.cells.iter_mut().zip(cells).enumerate() {
+            if *held != new {
+                let old = std::mem::replace(held, new);
                 let block = i / self.cols / self.block.1 * self.size.0 + i % self.cols / self.block.0;
                 let (minus, plus) = (light(&self.weight, old), light(&self.weight, new));
                 (0..3).for_each(|c| self.sums[block][c] += plus[c] - minus[c]);
@@ -83,12 +91,9 @@ impl Bloom {
     fn blur(&mut self) -> bool {
         let (w, h) = self.size;
         let (a, b) = &mut self.scratch;
-        let rows = self.cells.len() / self.cols;
-        for (i, (out, sum)) in a.iter_mut().zip(&self.sums).enumerate() {
-            // The last blocks may have fewer cells. 16 times the value, to round less.
-            let across = self.block.0.min(self.cols - i % w * self.block.0);
-            let down = self.block.1.min(rows - i / w * self.block.1);
-            *out = sum.map(|s| s * 16 / (across * down) as i32);
+        for ((out, sum), share) in a.iter_mut().zip(&self.sums).zip(&self.share) {
+            // 16 times the value, to round less.
+            *out = sum.map(|s| s * share >> 12);
         }
         // Two passes in each direction look round.
         for _ in 0..2 {
@@ -119,14 +124,25 @@ impl Bloom {
         for (y, line) in self.glow.chunks_mut(self.cols).enumerate() {
             let (top, bottom, fy) = between(y, self.block.1, self.size.1);
             let (top, bottom) = (top * self.size.0, bottom * self.size.0);
-            for (glow, &(left, right, fx)) in line.iter_mut().zip(&columns) {
+            let still = |row: usize| !self.changed[row..row + self.size.0].contains(&true);
+            if still(top) && still(bottom) {
+                continue;
+            }
+            // The cells between the same two blocks share the corners, so they are checked only once.
+            let mut start = 0;
+            for run in columns.chunk_by(|a, b| a.0 == b.0) {
+                let line = &mut line[start..start + run.len()];
+                start += run.len();
+                let (left, right, _) = run[0];
                 let corners = [top + left, top + right, bottom + left, bottom + right];
-                if corners.iter().any(|&i| self.changed[i]) {
-                    let [a, b, c, d] = corners.map(|i| self.blocks[i]);
-                    let channel = |i: usize| {
-                        let (up, down) = (a[i] * (256 - fx) + b[i] * fx, c[i] * (256 - fx) + d[i] * fx);
-                        ((up * (256 - fy) + down * fy) >> 16) as u32
-                    };
+                if !corners.iter().any(|&i| self.changed[i]) {
+                    continue;
+                }
+                let [a, b, c, d] = corners.map(|i| self.blocks[i]);
+                let vertical = |up: Light, down: Light| -> Light { std::array::from_fn(|i| up[i] * (256 - fy) + down[i] * fy) };
+                let (left, right) = (vertical(a, c), vertical(b, d));
+                for (glow, &(_, _, fx)) in line.iter_mut().zip(run) {
+                    let channel = |i: usize| ((left[i] * (256 - fx) + right[i] * fx) >> 16) as u32;
                     *glow = channel(0) << 16 | channel(1) << 8 | channel(2);
                 }
             }
@@ -140,7 +156,7 @@ fn light(weight: &[u32], cell: Cell) -> Light {
     let [_, rgb @ ..] = rgb565_to_u32(cell.color).to_be_bytes();
     let rgb = rgb.map(|c| c as u32 * weight >> 8);
     let brightest = rgb[0].max(rgb[1]).max(rgb[2]);
-    rgb.map(|c| (c * brightest * brightest / (255 * 255)) as i32)
+    rgb.map(|c| (c * brightest * brightest >> 16) as i32)
 }
 
 /// Moving average along one direction: `n` blocks `step` apart, in each of the `lines` lines `jump` apart.

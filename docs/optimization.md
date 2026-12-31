@@ -122,30 +122,39 @@ In other words, ~0.1 point more, with or without the color. The image is identic
 About 0.5 point more. Adding `mask` costs another 0.2 (Kei, `crt,mask`: 2.29% and 2.22%). At 1080p, Kei went from 1.97% to 3.19% (a single 8 s run of each). Memory is the same. niri's own CPU was
 not measured; the declared damage does not change.
 
-### `curve`
+The table is from the first version; see below for the current one.
 
-Kei on the same screen, 6 s runs: `crt` alone used 2.0% to 2.3%.
+### Making the effects cheaper
 
-| Version of `crt,curve` | kaban CPU |
-|---|---|
-| Look for the cell in every pixel of the rectangle that contains it | 6.63% and 7.15% |
-| Current: compute where each line of the cell starts and ends | 4.74% and 4.58% |
+Estimates from `kaban usage` at 1080p with `crt,curve=30,bloom=25` (2 to 3 runs each, which differ by up to 0.3):
 
-What remains is one position computed per pixel. Memory is the same. The damage grows, because a curved row needs a taller rectangle:
-niri used 10.6% and 10.9%, against 8.9% and 9.7% with `crt`, but 11.3% and 12.8% with no effect at all, so this is all noise
-until measured with an idle desktop.
+| Kei | First version | Current |
+|---|---|---|
+| No effects | 1.6% | 1.7% |
+| `crt` | +1.3% | +0.6% |
+| `curve=30` | +4.5% | +1.9% |
+| `bloom=25` | +2.3% | +1.4% |
+| **Total** | **9.8%** | **5.6%** |
 
-### `bloom`
+What helped:
 
-Kei on the same screen, one 6 s run of each: 1.92% with no effect, 3.69% with `bloom`, 7.39% with `crt,curve,bloom`. Memory goes from
-13.1 to 15.3 MB: the glow of each cell is kept four times (the state, the two buffers and what is on screen). Most of the CPU
-probably goes to redrawing the cells around what moved, not to the blur, which works on some 8 thousand blocks (not measured apart).
+- **`crt`: one brightness limit per cell**, not per pixel. Without a table lookup per pixel, the compiler can handle several at once.
+- **`curve`: know in advance which lines each cell takes** (0.4 MB at 480 columns). Finding them for each cell took longer than drawing it.
+  Whole numbers instead of `f32`, and drawing only between the exact start and end of each line, helped less.
+- **`bloom`: only visit the cells near blocks that changed**, and no division per block.
 
-`kaban usage` estimated 6.05% for `crt,curve,bloom`, against the 7.39% measured. It goes through the whole video, while the
-measurement covers its first seconds, and it does not include talking to the compositor.
+Bloom redraws only ~10% more cells (14.4 to 15.9 thousand per frame, on Kei): its cost is computing the glow. A larger `STEP` would
+gain little (14.6 thousand with 6 instead of 3) and make the changes visible. Memory goes from 13.1 to 15.3 MB at 1280x768, because
+the glow of each cell is kept four times (the state, the two buffers and what is on screen).
 
-At 1080p, with `crt,curve=40`, Kei used 8.6% on screen (4 s), against 7.6% estimated: 1.7% with no effect, 1.5% more for `crt` and
-4.5% more for `curve`. `bloom` on top of them was estimated at 3.3% more.
+Not done: keeping the source of each pixel of the curved screen in a table. It would take about 8 MB at 1080p, almost half of what
+the whole process uses.
+
+### Is the estimate right?
+
+It tends to be low. With the first version, at 1080p: 7.6% against 8.3 to 8.6% on screen (`crt,curve=40`) and 9.8% against 11.4%
+(`crt,curve=30,bloom=25`). It goes through the whole video, while a measurement covers a few seconds, and it does not include
+talking to the compositor.
 
 ## Compared with decoding the video
 
