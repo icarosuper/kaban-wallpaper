@@ -17,13 +17,13 @@ The sunset above, from *Kemono Friends*, is `braille`. The ones below use the ot
 
 **`blocks`** · *Seitokai ni mo Ana wa Aru!*
 
-![A girl with her eyes closed among cherry blossoms](docs/images/seitokai.webp)
+![Three girls dancing in a karaoke room under falling confetti](docs/images/seitokai.webp)
 
 **`brightness`** · *Blue Archive*
 
 ![Hikari in an elevator](docs/images/blue-archive.webp)
 
-**`contour`** · *Monogatari*
+**`contour`** with dark lines, `--outline dark` · *Monogatari*
 
 ![Nadeko winking in a red cap](docs/images/monogatari.webp)
 
@@ -42,15 +42,34 @@ Up close, it is all characters (`brightness`):
 | Style | Look |
 |---|---|
 | `brightness` | Classic ASCII: the brighter the area, the fuller the character |
-| `contour` | Outlines over a darkened fill |
+| `contour` | Outlines over the fill: light ones by default, or dark like ink with `--outline dark` |
 | `lines` | Outlines only, on an empty background |
 | `blocks` | Solid blocks, pixel art look |
 | `braille` | Dots, the most detailed |
 
-Effects go on top of any style, without converting again: `kaban start name --effect crt,curve=40,bloom` looks like an old
-tube monitor, with scanlines, darker edges, curved glass and glowing lights. There are also
-palettes (`pc98`, with 16 colors taken from the video, and `gameboy`), phosphors (`green` and `amber`) and `dim`. Each one can
-be used alone and adjusted from 0 to 100, and `kaban usage name --effect crt,curve,bloom` estimates how much CPU each adds before you apply them.
+## Effects
+
+They go on top of any style while it plays, so there is nothing to convert again · *Sound! Euphonium*
+
+![The same scene with no effect and with five combinations of effects](docs/images/effects.webp)
+
+```sh
+kaban start name --effect crt,curve=40,bloom           # combine them and adjust each from 0 to 100
+kaban usage name --effect crt,curve=40,bloom           # how much CPU each one adds, before applying
+```
+
+| Effect | Look |
+|---|---|
+| `crt` | Old tube monitor: the same as `scanlines,vignette` |
+| `scanlines` | Dark horizontal lines |
+| `vignette` | Darker edges and corners |
+| `mask` | Vertical red, green and blue stripes |
+| `curve` | Curved glass, with black corners |
+| `bloom` | Bright areas glow over what is around them |
+| `pc98` | 16 colors taken from the video, in a dot pattern |
+| `gameboy` | Four shades of green, in a dot pattern |
+| `green`, `amber` | A single color, like an old terminal |
+| `dim` | Darker image, so windows stand out |
 
 ## Why I made this
 
